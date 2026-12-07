@@ -1,0 +1,4 @@
+{"fps":24,"size":[848,480],"crf":18,"out":"tl_test.mp4",
+ "segments":[{"label":"room","src":"room.mp4","in":0,"frames":120},{"label":"pan","src":"pan.mp4","in":10,"frames":96},{"label":"phone","src":"phone.mp4","frames":120}],
+ "fade_out":{"start":12.0,"dur":2.0},
+ "audio":{"src":"audio/song.m4a","out":"tl_test_audio.mp4"}}

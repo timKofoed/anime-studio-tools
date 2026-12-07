@@ -1,0 +1,2 @@
+{ "name": "anime-studio-hf", "private": true, "version": "1.0.0",
+  "dependencies": { "hyperframes": "0.8.185", "gsap": "3.15.0" } }

@@ -1,0 +1,13 @@
+{
+  "fps": 24,
+  "duration": 4.0,
+  "seed": 3,
+  "mask_dilate": 5,
+  "alpha_blur": 3,
+  "protect": [[690, 90, 990, 185]],
+  "elements": [
+    {"type": "breath", "center": [200, 230], "size": [60, 50], "amplitude": 1.6, "period": 4.0},
+    {"type": "stroke", "center": [290, 290], "size": [70, 45], "amplitude": 4.0, "period": 1.0,
+     "direction": [0.6, 0.8], "attack": 0.4}
+  ]
+}

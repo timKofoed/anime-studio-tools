@@ -1,0 +1,53 @@
+{
+ "title": "Rooftop garden (neutral worked example)",
+ "fps": 24,
+ "size": [
+  1280,
+  720
+ ],
+ "crf": 18,
+ "fade_in": 0.5,
+ "fade_out": 1.0,
+ "ambient": {
+  "path": "work/bed.wav",
+  "volume": 1.5,
+  "duck": true
+ },
+ "voice_gain_db": 4,
+ "limit": 0.84,
+ "master_gain_db": -1.5,
+ "shots": [
+  {
+   "id": "s0",
+   "src": "shots/s0_panel_anim.mp4",
+   "in": 0,
+   "frames": 72,
+   "fit": "cover",
+   "description": "Opening: the original top panel with breathing and a watering-can stroke (animate-still-parts)."
+  },
+  {
+   "id": "s1",
+   "src": "work/s1_warp.mp4",
+   "in": 0,
+   "frames": 103,
+   "speaker": "Mara",
+   "line": "They finally bloomed.",
+   "voice": {
+    "wav": "lines/line1.wav",
+    "offset": 1.88
+   }
+  },
+  {
+   "id": "s2",
+   "src": "work/s2_warp.mp4",
+   "in": 0,
+   "frames": 88,
+   "speaker": "Ilan",
+   "line": "Told you they would.",
+   "voice": {
+    "wav": "lines/line2.wav",
+    "offset": 0.88
+   }
+  }
+ ]
+}

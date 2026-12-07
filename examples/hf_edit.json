@@ -1,0 +1,7 @@
+{ "fps": 24, "width": 1280, "height": 720, "total": 120, "gsap": "assets/gsap.min.js",
+  "audio": {"src": "assets/scene.wav", "in": 72},
+  "videos": [{"start": 0, "frames": 120, "src": "assets/scene.mp4", "in": 72}],
+  "texts": [{"id": "title", "start": 0, "frames": 48, "html": "<h1>Rooftop Garden</h1>"}],
+  "anim": [{"sel": "#title h1", "from": {"opacity": 0, "y": 20}, "to": {"opacity": 1, "y": 0, "ease": "power3.out"}, "at": 0, "frames": 12}],
+  "css": "#title h1{position:absolute;left:0;right:0;top:40px;text-align:center;color:#fff;font:600 64px sans-serif;margin:0;text-shadow:0 2px 8px #000}",
+  "fade_out_frames": 12 }

@@ -1,0 +1,7 @@
+{"plate":"plates/phone_topdown.mp4","frames":336,
+ "content":"chat.png",
+ "scroll":[{"at":0,"hold":1060},{"at":3,"swipe":{"to":453,"dur":2,"k":4}},{"at":6,"swipe":{"to":0,"dur":2,"k":4}}],
+ "states":[{"from":0,"to":1,"mode":"dark"},{"from":1,"mode":"on"},{"from":11,"to":12,"mode":"dim"}],
+ "overlays":[{"image":"chat_react_0.png","x":302,"y":741,"from":2},{"image":"chat_react_1.png","x":10,"y":741,"from":4}],
+ "typing":[{"x":24,"y":1007,"space":"content","on":[[1.5,2.5]]}],
+ "fade_out":{"from":12.5,"to":14}}

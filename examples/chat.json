@@ -1,0 +1,5 @@
+{"width":360,"screen_height":760,"top":260,"items":[
+ {"image":"meme1.jpg","side":"L","width":312,"gap_after":325},
+ {"image":"meme2.jpg","side":"L","width":312,"render_reactions":false,"gap_after":94,
+  "reactions":[{"emoji":"😂","corner":"tr"},{"emoji":"😂","corner":"tl"},{"emoji":"😂","corner":"br"},{"emoji":"😂","corner":"bl","dx":134}]},
+ {"emoji":"😭"},{"emoji":"😭"},{"emoji":"😭"},{"emoji":"👻"},{"emoji":"💀"},{"emoji":"😫"},{"emoji":"🥴"},{"emoji":"👍"},{"emoji":"🙃"},{"emoji":"😴"}]}

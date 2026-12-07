@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Assemble a scene from a JSON config: frame-exact concat, fades, re-voiced lines, ambience with ducking.
+
+    assemble_scene.py --config scene.json --dry-run          # boundary table only
+    assemble_scene.py --config scene.json --output final/scene.mp4 --report work/report.json
+
+Config (paths relative to the config file unless absolute):
+{ "fps": 24, "size": [1280, 720], "crf": 18, "fade_in": 0.5, "fade_out": 1.0,
+  "ambient": {"path": "work/bed.wav", "volume": 1.0, "duck": true},
+  "fit": "cover",  (per shot too: cover = fill + centre-crop, pad, or stretch)
+  "voice_gain_db": 4, "clip_gain_db": 0, "limit": 0.84, "master_gain_db": -1.5,
+  "shots": [ {"id": "s1", "src": "shots/s1.mp4", "in": 0, "frames": 120},
+             {"id": "s2", "src": "work/s2_warp.mp4", "in": 0, "frames": 70, "speaker": "A", "line": "Text.",
+              "voice": {"wav": "lines/line1.wav", "offset": 0.36}} ] }
+A shot with "voice" drops its own clip audio (set "clip_audio": true to keep it) and plays the WAV
+"offset" seconds after the shot starts (warp_lipsync.py prints that as audio_offset).
+With "duck", the ambience is sidechain-compressed under the dialogue. The last frame is fully black.
+"""
+import argparse, json, subprocess, sys
+from pathlib import Path
+
+def res(p, root):
+    p = Path(p); return p if p.is_absolute() else (root / p).resolve()
+
+def has_audio(p):
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                        "-of", "csv=p=0", str(p)], capture_output=True, text=True)
+    return bool(r.stdout.strip())
+
+def table(cfg):
+    fps = int(cfg.get("fps", 24)); t = 0; rows = []
+    for s in cfg["shots"]:
+        n = int(s["frames"])
+        rows.append({"id": s["id"], "src": s["src"], "in": int(s.get("in", 0)), "frames": n,
+                     "start_s": round(t / fps, 3), "end_s": round((t + n) / fps, 3),
+                     "speaker": s.get("speaker"), "line": s.get("line"),
+                     "voice": (s.get("voice") or {}).get("wav")})
+        t += n
+    return rows, t
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--config", type=Path, required=True); ap.add_argument("--output", type=Path)
+    ap.add_argument("--root", type=Path); ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--report", type=Path)
+    a = ap.parse_args()
+    cfg = json.loads(a.config.read_text()); root = (a.root or a.config.resolve().parent).resolve()
+    fps = int(cfg.get("fps", 24)); W, H = cfg.get("size", [1280, 720])
+    rows, total = table(cfg); T = total / fps
+    print(f"total {total} frames ({T:.3f} s at {fps} fps)")
+    for r in rows:
+        lab = f"{r['speaker']}: {r['line']}" if r.get("line") else ""
+        print(f"{r['id']:<8}{r['in']:>6}{r['frames']:>7}{r['start_s']:>9.3f}{r['end_s']:>9.3f}  {lab[:60]}")
+    if a.report:
+        a.report.write_text(json.dumps({"fps": fps, "frames": total, "shots": rows}, indent=2) + "\n")
+    if a.dry_run: return 0
+    out = a.output or root / "scene.mp4"
+    fi, fo = float(cfg.get("fade_in", 0) or 0), float(cfg.get("fade_out", 0) or 0)
+    inputs, fc, cl, voices = [], [], [], []
+    t = 0
+    for k, s in enumerate(cfg["shots"]):
+        src = res(s["src"], root)
+        if not src.is_file(): sys.exit(f"missing {src}")
+        inputs += ["-i", str(src)]
+        i0, n = int(s.get("in", 0)), int(s["frames"])
+        fit = s.get("fit", cfg.get("fit", "cover"))
+        if fit == "stretch":
+            sc = f"scale={W}:{H}:flags=lanczos"
+        elif fit == "pad":
+            sc = f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2"
+        else:  # cover: fill the frame and centre-crop, never distort
+            sc = f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}"
+        fc.append(f"[{k}:v:0]trim=start_frame={i0}:end_frame={i0 + n},setpts=PTS-STARTPTS,"
+                  f"{sc},setsar=1,fps={fps},format=yuv420p[v{k}]")
+        keep = s.get("clip_audio", "voice" not in s)
+        if keep and has_audio(src):
+            fc.append(f"[{k}:a]atrim=start={i0 / fps}:end={(i0 + n) / fps},asetpts=PTS-STARTPTS,aresample=48000,"
+                      f"aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur={n / fps}[c{k}]")
+        else:
+            fc.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{n / fps}[c{k}]")
+        cl.append(f"[c{k}]")
+        if s.get("voice"):
+            voices.append((res(s["voice"]["wav"], root), t / fps + float(s["voice"].get("offset", 0))))
+        t += n
+    N = len(cfg["shots"])
+    fc.append("".join(f"[v{k}]" for k in range(N)) + f"concat=n={N}:v=1:a=0[vc]")
+    fc.append("".join(cl) + f"concat=n={N}:v=0:a=1,volume={cfg.get('clip_gain_db', 0)}dB[clip]")
+    vf = []
+    if fi > 0: vf.append(f"fade=t=in:st=0:d={fi}")
+    if fo > 0: vf.append(f"fade=t=out:st={T - fo:.4f}:d={fo - 1 / fps:.4f}")  # ends one frame early: last frame black
+    fc.append(f"[vc]{','.join(vf) or 'null'}[vo]")
+    idx = N; mix = ["[clip]"]
+    if voices:
+        lab = []
+        for wav, off in voices:
+            if not wav.is_file(): sys.exit(f"missing {wav}")
+            inputs += ["-i", str(wav)]; ms = int(round(off * 1000))
+            fc.append(f"[{idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                      f"volume={cfg.get('voice_gain_db', 4)}dB,adelay={ms}|{ms},apad=whole_dur={T}[d{idx}]")
+            lab.append(f"[d{idx}]"); idx += 1
+        fc.append("".join(lab) + f"amix=inputs={len(lab)}:duration=longest:normalize=0,atrim=0:{T},asplit=2[dlg][key]")
+        mix.append("[dlg]")
+    amb = cfg.get("ambient") or {}
+    if amb.get("path"):
+        p = res(amb["path"], root)
+        if not p.is_file(): sys.exit(f"missing {p}")
+        inputs += ["-stream_loop", "-1", "-i", str(p)]
+        fc.append(f"[{idx}:a]atrim=0:{T},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                  f"volume={amb.get('volume', 1.0)}[bed0]"); idx += 1
+        if voices and amb.get("duck", True):
+            fc.append("[bed0][key]sidechaincompress=threshold=0.02:ratio=4:attack=40:release=500:makeup=1[bed]")
+        else:
+            if voices: fc.append("[key]anullsink")
+            fc.append("[bed0]anull[bed]")
+        mix.append("[bed]")
+    elif voices:
+        fc.append("[key]anullsink")
+    af = [f"amix=inputs={len(mix)}:duration=first:normalize=0"]
+    if fi > 0: af.append(f"afade=t=in:st=0:d={fi}")
+    if fo > 0: af.append(f"afade=t=out:st={T - fo:.4f}:d={fo}")
+    af += [f"alimiter=limit={cfg.get('limit', 0.84)}", f"volume={cfg.get('master_gain_db', -1.5)}dB"]
+    fc.append("".join(mix) + ",".join(af) + "[ao]")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(fc), "-map", "[vo]", "-map", "[ao]",
+                    "-c:v", "libx264", "-crf", str(cfg.get("crf", 18)), "-preset", "medium", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-frames:v", str(total), "-t", f"{T:.4f}", str(out)], check=True)
+    print(f"wrote {out} ({total} frames); voices at " + ", ".join(f"{o:.2f}s" for _, o in voices))
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())
