@@ -1,0 +1,41 @@
+# Shot and cut QA
+
+Measure first, then look. A delivery note reports measured numbers, not intentions. Below, `PY=$ANIME_STUDIO/envs/core/bin/python; T=$ANIME_STUDIO/tools`.
+
+## Look at the clips
+- Contact sheet, every 8th frame, labelled with the source frame (labels need ffmpeg's drawtext; some static builds lack it, then the sheet is unlabelled):
+  `bash $ANIME_STUDIO/tools/qa_sheet.sh shots/s1.mp4 work/sheet_s1.png 8`
+- Chosen frames with labels at true brightness (OpenCV, no drawtext needed):
+  `$PY $T/sheet_frames.py work/sheet.png shots/s1.mp4:0,24,48,72,96,120`
+- Use a new filename for every re-render: re-reading the same image path can show a cached image.
+- Then step through the used range at full resolution, the first and last ~24 frames hardest (anime-studio-generated-footage checklist).
+
+## Measure the cut
+| Check | Command | Pass |
+|---|---|---|
+| Frame count, fps, black last frame | `$PY $T/frame_check.py final.mp4 --expect-frames 263 --expect-fps 24 --black-last` | exit 0 |
+| Cuts at planned frames | `$PY $T/cut_detect.py final.mp4 --expect 72,175 --tol 0` | exit 0 (a white flash shows as two cuts) |
+| Timed overlay/screen/light events | `$PY $T/pixel_diff.py final.mp4 --region x,y,w,h --expect 48,96` | exit 0 |
+| Source frames (no one-frame slips or duplicates) | `$PY $T/source_match.py final.mp4 segments.json --range 3` | every offset 0, no duplicates |
+| Audio vs reference song | `$PY $T/audio_sync.py final.mp4 song.wav --song-start 0 --windows 1,10,20` | lag 0 |
+| Silences, fades, dead stops | `$PY $T/silence_check.py final.mp4 --noise -35 --min 0.3 --rms-at 250,258,262` | RMS falls into the fade |
+| Spoken lines | `$PY $T/transcribe_check.py final.mp4 --config scene.json` | every line a HIT |
+| Loudness | `ffmpeg -i final.mp4 -af ebur128=peak=true -f null -` | about −16 to −14 LUFS for online video, true peak ≤ −1 dB |
+
+`segments.json` for source_match: `{"segments": [{"start": 0, "frames": 120, "src": "assets/scene.mp4", "in": 72}], "skip": [[0, 48]]}` (skip ranges where titles or fades cover the picture). Contact sheets do NOT reveal one-frame offsets; source matching does.
+
+## Test results this skill was built on
+Rooftop example: frame_check PASS (263 frames, black last frame), cut_detect PASS (72, 175), transcribe_check both lines HIT, source_match on a HyperFrames render all 60 checked frames at offset 0, no duplicates.
+
+## Tools carried by this skill
+## Tools
+After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` also live in `tools/`):
+- `$ANIME_STUDIO/tools/_vq.py`
+- `$ANIME_STUDIO/tools/frame_check.py`
+- `$ANIME_STUDIO/tools/cut_detect.py`
+- `$ANIME_STUDIO/tools/pixel_diff.py`
+- `$ANIME_STUDIO/tools/source_match.py`
+- `$ANIME_STUDIO/tools/audio_sync.py`
+- `$ANIME_STUDIO/tools/silence_check.py`
+- `$ANIME_STUDIO/tools/sheet_frames.py`
+- `$ANIME_STUDIO/tools/qa_sheet.sh`

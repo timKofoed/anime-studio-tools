@@ -1,0 +1,110 @@
+# Comic page to anime scene
+
+Turn a finished page into a short scene that looks like an ordinary anime episode, not a moving comic strip. You read the panels, cut the characters out, rebuild the setting, restyle the characters as anime model sheets, plan the shots in normal TV framing, generate each shot, give every line a chosen voice with lip-sync, then assemble and check.
+
+Related skills: **anime-studio-animate-still-parts** (cut-outs, clean plates, an animated panel as an opener), **anime-studio-grok-imagine-usage** (GenerateImage/GenerateVideo parameters and limits), **anime-studio-eleven-labs-usage** (voices, tags, credits), **anime-studio-shot-qa** (contact sheets, frame and cut checks), **anime-studio-timeline-assembly** and **anime-studio-hyperframes-assembly** (bigger edits).
+
+## Worked example (neutral, invented)
+"Rooftop garden": a two-panel page. Top panel: **Mara**, a woman in her thirties in a green raincoat, waters tomato plants on a city rooftop at dusk. Bottom panel: **Ilan**, a man in his thirties in a grey courier jacket, leans on a red bicycle by the rooftop door. Lines: Mara, "They finally bloomed." Ilan, "Told you they would." The example configs below are from the test run of this skill: 3 shots, 263 frames (10.96 s), 1280x720, 24 fps.
+
+## Workflow
+
+### a. Read the page
+Look at every panel yourself and write down:
+- Who is in the scene, with a short fixed description: hair, face, build, every garment with colour, props, marks.
+- The setting: place, time of day, weather, key props.
+- Dialogue in page order, attributed to a speaker, copied exactly.
+- The action that goes with each line.
+
+Split a page into panels along its gutters (check the boxes it prints by eye; crop by hand if the gutters are not clean):
+```bash
+$ANIME_STUDIO/envs/core/bin/python $ANIME_STUDIO/tools/split_panels.py page/page.jpg --outdir work/panels
+```
+
+### b. Cut out the characters and make a clean plate
+Use the animate-still-parts tools. Prefer **BiRefNet** (`birefnet-general`); `isnet-anime` failed on inked art.
+```bash
+PY=$ANIME_STUDIO/envs/core/bin/python; T=$ANIME_STUDIO/tools
+$PY $T/cutout.py work/panels/panel1.png --mask work/mask_a.png --cutout work/cut_a.png --model birefnet-general --keep 80,60,420,510
+$PY $T/clean_plate.py work/panels/panel1.png work/mask_a.png --output work/plate.png --dilate 25 \
+    --model $ANIME_STUDIO/models/big-lama.pt --add-box 690,90,990,185      # --add-box also fills a speech bubble
+```
+Cut one character per file, plus any prop that must stay consistent. Put each cut-out on a plain grey background as a reference still. Check that no speech bubble or lettering is left on the plate (`--add-box` paints it out).
+
+### c. Anime model sheets from the cut-outs
+Do not use the inked cut-outs as the only character reference: heavy comic rendering pulls the shots back to a comic look. Generate a **clean 2D cel-shaded anime** model sheet per character (full body, neutral pose, plain grey background) and an anime background of the setting with nobody in it. Pass the cut-out and plate as `reference_image_paths`, and paste the same fixed character block every time.
+
+Inspect each sheet: any feature that appears here (an extra accessory, a changed hairline) will appear in every shot. Keep the cut-outs as a design check.
+
+### d. Plan a TV-framed shot list
+Write 3–8 shots as an ordinary episode scene: an establishing wide, action coverage, close-ups for details, reaction shots. Use normal camera language (push-in, MCU, CU). Never copy panel borders, gutters, captions or speech bubbles, and never ask for on-screen text. Give each spoken line its own shot, preferably MCU or CU so the mouth reads. Put the line and the speaker into the scene config.
+
+Optional opener: an animated version of the original panel (animate-still-parts), as in the example's `s0`.
+
+### e. Generate each shot
+GenerateVideo with `reference_image_paths` = the model sheets + the setting, cited as `<IMAGE_0>`, `<IMAGE_1>` … (if `image_path` is also set it becomes `<IMAGE_0>` and the references start at `<IMAGE_1>`). For every prompt:
+- Paste the **same** style prefix and the **same** character block (never paraphrase).
+- Describe motion, camera, lighting and who is in frame. Say "only these two people" or "only this one person".
+- For dialogue shots, ask the character to say the exact line with a voice direction and "lips move with the words". The generated voice is replaced later, but the generated mouth timing is what you warp.
+- Repeat the negatives: no comic panels, no panel borders, no speech bubbles, no text, no subtitles.
+- With references use `16:9` and `720p` (1080p is not available with references). 4–9 s per shot. Batches of 8–12 calls; independent shots in parallel.
+
+Prompt templates:
+```text
+STYLE: Clean 2D anime TV series style, crisp clean line art, cel shading, painted background, no heavy comic ink hatching.
+SHEET (GenerateImage, cut-out as <IMAGE_0>): Anime TV series character model sheet, clean 2D cel-shaded anime style, full-body front view of the same character as <IMAGE_0>, relaxed neutral pose, plain flat grey background. Character: {CHARACTER_BLOCK}. Single character only, no text, no labels, no speech bubbles, no panel borders.
+SETTING (GenerateImage, plate as <IMAGE_0>): Anime TV series background art, wide 16:9 view of the same place as <IMAGE_0>: {SETTING}. Empty scene, no people, no animals, no text, no panel borders.
+SHOT (GenerateVideo): {STYLE} {LIGHTING}. {FRAMING AND CAMERA} of {SUBJECT citing <IMAGE_n>} in {SETTING citing its ref}. {ACTION}. {DIALOGUE: She says softly: "They finally bloomed." Her lips move with the words.} Only this one person. No comic panels, no panel borders, no speech bubbles, no text, no subtitles.
+```
+Example character block: `a woman in her mid-thirties with shoulder-length dark brown hair, warm brown eyes, a green hooded raincoat over a cream sweater, dark jeans, yellow rubber boots, holding a metal watering can`.
+
+If GenerateVideo is not available, stop after the sheets and the shot list and say so.
+
+### f. Check the takes
+Contact sheet per clip (anime-studio-shot-qa), and look at it. Reject panel borders, bubbles, text, a drifted costume or face, extra people or animals, or broken staging. Regenerate once or twice, then accept and note the flaw. GenerateVideo output in the test was 1280x720, 24 fps, 121 frames for 5 s, with an extra cover-image video stream: always map `0:v:0` (the tools here do).
+
+### g. Re-voice the lines (ElevenLabs)
+Review ElevenLabs' terms yourself before using its audio (https://elevenlabs.io/terms-of-use). The key is only from env `ELEVENLABS_API_KEY`; never print, log or commit it. If it is missing, ask the user to add it as a bot secret (never paste it into chat), or keep the generated voices / use captions.
+
+The generated voices drift between shots, so each line gets a voice the user chose (anime-studio-eleven-labs-usage: list the voices, let the user pick one per character, never assume a default). Then:
+1. **Takes.** 2–3 takes per line with eleven_v4 and an audio tag for delivery, e.g. `[softly, relieved] They finally bloomed.` Avoid `...` unless the pause is wanted: an ellipsis made one take too long for the mouth (warp rate 0.59, visible slow motion); the take without it gave 0.70.
+2. **QA.** `line_qa.py takes/*.mp3` prints length, speech span, peak, silence share, longest pause and what Whisper hears. Drop takes that mishear the words.
+3. **Prepare.** `prep_line.py takes/l1_b.mp3 lines/line1.wav` trims to the speech (+ pads) and loudness-normalises to −18 LUFS, true peak −1.5 dB, 48 kHz.
+4. **Phrase spans.** `phrase_spans.py shots/s1.mp4 lines/line1.wav --json work/spans.json` prints Whisper words, phrases and **energy spans**. Use the energy spans: Whisper often puts the first word at 0.00.
+5. **Pick the take whose phrase length is closest to the clip's own spoken span**, then warp:
+```bash
+$PY $T/warp_lipsync.py --clip shots/s1.mp4 --clip-spans "1.92-3.16" --line-spans "0.04-1.80" \
+    --out work/s1_warp.mp4 --plan work/s1_plan.json            # add --tail 1.5 to keep more of a reaction after the line
+```
+It retimes the clip piecewise so the mouth moves while the new line speaks, and the plan gives `frames` (use as the shot length) and `audio_offset` (where the WAV starts in the shot). **`--method nearest` is the default and the only one to trust for faces:** every output frame is an original generated frame (slowed parts hold frames, like limited animation), so a mouth never ghosts or smears. Do **not** use motion interpolation (`--method mci`, ffmpeg `minterpolate`) on mouths: in the test it tore and smeared the thin mouth line wherever the mouth opened or closed (visible at about 6 s, rate 0.7). `--method blend` cross-fades neighbouring frames and leaves a faint double mouth line; use it only for non-face shots. Keep rates between about 0.7 and 1.4 (a warning prints outside 0.6–1.6): slower than that shows as obvious holds, so pick a take closer in length or regenerate the shot with timing closer to the line. About 5 s per clip on CPU.
+6. `mouth_motion.py work/s1_warp.mp4 --box x0,y0,x1,y1` cross-checks when the mouth moves.
+
+### h. Ambience and assembly
+```bash
+$PY $T/make_ambient.py --kind night --duration 12 --output work/bed.wav --seed 7     # or an ElevenLabs SFX bed
+$PY $T/assemble_scene.py --config scene.json --dry-run
+$PY $T/assemble_scene.py --config scene.json --output final/scene.mp4 --report work/report.json
+```
+A shot with `voice` drops its own clip audio and plays the WAV `offset` s after the shot starts. With `"duck": true` the bed is sidechain-compressed under the dialogue (threshold 0.02, ratio 4, attack 40 ms, release 500 ms). `fit` per shot: `cover` (default, fill and centre-crop), `pad` or `stretch`, so a panel with another aspect ratio is not distorted. Fades in and out; the last frame is fully black. The test mix came out at −14.9 LUFS, peak −2.4 dB.
+
+### i. Speech-to-text check and delivery
+```bash
+$PY $T/transcribe_check.py final/scene.mp4 --config scene.json
+```
+Every expected line must be a HIT in its shot. Then run frame_check and cut_detect (anime-studio-shot-qa). Deliver the video with a short note: shots, voices used, measured length, honest caveats (voice consistency, mouth visibility, any slow-motion in a warp). Keep a sidecar `.srt`; burn captions in only if asked.
+
+## Tools carried by this skill
+## Tools
+After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` also live in `tools/`):
+- `$ANIME_STUDIO/tools/split_panels.py`
+- `$ANIME_STUDIO/tools/assemble_scene.py`
+- `$ANIME_STUDIO/tools/make_ambient.py`
+- `$ANIME_STUDIO/tools/transcribe_check.py`
+- `$ANIME_STUDIO/tools/audiolib.py`
+- `$ANIME_STUDIO/tools/line_qa.py`
+- `$ANIME_STUDIO/tools/prep_line.py`
+- `$ANIME_STUDIO/tools/phrase_spans.py`
+- `$ANIME_STUDIO/tools/warp_lipsync.py`
+- `$ANIME_STUDIO/tools/mouth_motion.py`
+Examples:
+- `$ANIME_STUDIO/examples/rooftop-scene.json`

@@ -2,16 +2,16 @@
 
 Local CPU tools used by the **Comic to Anime Studio** Grok Bot: character cut-outs and clean plates, panel animation, re-voicing and lip-sync, scene and timeline assembly, shot QA, song analysis, and HyperFrames helpers.
 
-The bot's skills (install, workflow, prompting) live with the Comic to Anime Studio template. This repository is the installable tool set those skills call, under `$ANIME_STUDIO`.
+The bot's skills (install, workflow, prompting) live with the Comic to Anime Studio template. This repository is the installable tool set those skills call, under `$ANIME_STUDIO`. Full skill references are in `docs/` (one file per skill).
 
 ## Install (no sudo)
 
 ```bash
 export ANIME_STUDIO=${ANIME_STUDIO:-/workspace/anime-studio}
-git clone --depth 1 --branch v1.0 https://github.com/timKofoed/anime-studio-tools "$ANIME_STUDIO"
+git clone --depth 1 --branch v1.1 https://github.com/timKofoed/anime-studio-tools "$ANIME_STUDIO"
 # If git is missing:
-#   curl -fsSL https://github.com/timKofoed/anime-studio-tools/archive/refs/tags/v1.0.tar.gz | tar -xz
-#   mv anime-studio-tools-1.0 "$ANIME_STUDIO"
+#   curl -fsSL https://github.com/timKofoed/anime-studio-tools/archive/refs/tags/v1.1.tar.gz | tar -xz
+#   mv anime-studio-tools-1.1 "$ANIME_STUDIO"
 bash "$ANIME_STUDIO/install.sh"            # core venv + LaMa + ffmpeg fallback
 # bash "$ANIME_STUDIO/install.sh" --song --hf   # also song analysis and HyperFrames
 bash "$ANIME_STUDIO/tools/smoke_test.sh"   # every line should say PASS
@@ -29,6 +29,7 @@ Run a tool with `$ANIME_STUDIO/envs/core/bin/python $ANIME_STUDIO/tools/<tool>.p
 |---|---|
 | `tools/` | scripts and pinned Python requirements |
 | `examples/` | example scene, panel, timeline, phone and HyperFrames configs |
+| `docs/` | full skill references (`docs/<skill-name>.md`) |
 | `reference/` | HyperFrames `package.json` and lockfile from the tested install |
 | `envs/`, `models/`, `node22/`, `hf/` | created by `install.sh` (not in git) |
 
