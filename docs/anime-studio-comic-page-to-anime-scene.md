@@ -80,6 +80,7 @@ $PY $T/warp_lipsync.py --clip shots/s1.mp4 --clip-spans "1.92-3.16" --line-spans
     --out work/s1_warp.mp4 --plan work/s1_plan.json            # add --tail 1.5 to keep more of a reaction after the line
 ```
 It retimes the clip piecewise so the mouth moves while the new line speaks, and the plan gives `frames` (use as the shot length) and `audio_offset` (where the WAV starts in the shot). **`--method nearest` is the default and the only one to trust for faces:** every output frame is an original generated frame (slowed parts hold frames, like limited animation), so a mouth never ghosts or smears. Do **not** use motion interpolation (`--method mci`, ffmpeg `minterpolate`) on mouths: in the test it tore and smeared the thin mouth line wherever the mouth opened or closed (visible at about 6 s, rate 0.7). `--method blend` cross-fades neighbouring frames and leaves a faint double mouth line; use it only for non-face shots. Keep rates between about 0.7 and 1.4 (a warning prints outside 0.6–1.6): slower than that shows as obvious holds, so pick a take closer in length or regenerate the shot with timing closer to the line. About 5 s per clip on CPU.
+   For visible mouths in medium and close shots, give each sound its own mouth shape (aiueo, n and closed) with `$ANIME_STUDIO/docs/recipes/lipsync-visemes.md`; read it only when needed.
    If the line's speech starts later than the clip's, the tool keeps the WAV at offset 0 and slows the clip's lead-in (it prints the rate) instead of failing. `--tail` is capped at the source left after the last phrase (a note is printed); otherwise the tail would be squeezed into a few frames and play far too fast. Give action shots a long `--tail`, but only where the source has room.
    Whisper can drop the very first word of a line cut tight to its start; if a prepared line seems to lack a word, check a copy with 0.4 s of silence in front before concluding the take is bad.
 6. `mouth_motion.py work/s1_warp.mp4 --box x0,y0,x1,y1` cross-checks when the mouth moves.
@@ -117,6 +118,7 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/prep_line.py`
 - `$ANIME_STUDIO/tools/phrase_spans.py`
 - `$ANIME_STUDIO/tools/warp_lipsync.py`
+- `$ANIME_STUDIO/tools/viseme_lipsync.py`, `$ANIME_STUDIO/tools/get_rhubarb.sh` (recipe lipsync-visemes)
 - `$ANIME_STUDIO/tools/mouth_motion.py`
 Examples:
 - `$ANIME_STUDIO/examples/rooftop-scene.json`
