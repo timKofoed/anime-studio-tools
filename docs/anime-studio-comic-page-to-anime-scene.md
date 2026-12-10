@@ -93,6 +93,7 @@ $PY $T/assemble_scene.py --config scene.json --dry-run
 $PY $T/assemble_scene.py --config scene.json --output final/scene.mp4 --report work/report.json
 ```
 A shot with `voice` drops its own clip audio and plays the WAV `offset` s after the shot starts. With `"duck": true` the bed is sidechain-compressed under the dialogue (threshold 0.02, ratio 4, attack 40 ms, release 500 ms). `fit` per shot: `cover` (default, fill and centre-crop), `pad` or `stretch`, so a panel with another aspect ratio is not distorted. Fades in and out; the last frame is fully black. The test mix came out at −14.9 LUFS, peak −2.4 dB.
+Sound effects (spotting, layering, levels, providers, `make_sfx.py` and the `sfx` stem key): read `docs/recipes/sfx-foley.md`.
 
 ### Longer episodes (many pages)
 - Write a shot map (`S01:<generated file>`) to disk the moment each clip returns, and copy the clip into `shots/` right away. Generated files are only in a store until you do.
@@ -111,6 +112,7 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/split_panels.py`
 - `$ANIME_STUDIO/tools/assemble_scene.py`
 - `$ANIME_STUDIO/tools/make_ambient.py`
+- `$ANIME_STUDIO/tools/make_sfx.py`
 - `$ANIME_STUDIO/tools/sync_check.py`
 - `$ANIME_STUDIO/tools/transcribe_check.py`
 - `$ANIME_STUDIO/tools/audiolib.py`
