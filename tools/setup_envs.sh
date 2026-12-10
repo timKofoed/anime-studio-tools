@@ -16,6 +16,17 @@ if [ ! -x "$E/core/bin/python" ]; then
   "$E/core/bin/pip" install -q --upgrade pip
   "$E/core/bin/pip" install -q -r "$T/requirements-core.txt"
 fi
+# sync_check.py needs cv2.CascadeClassifier: OpenCV 5 moved it to the contrib wheel (same version, superset)
+if ! "$E/core/bin/python" -c 'import cv2; cv2.CascadeClassifier' 2>/dev/null; then
+  "$E/core/bin/pip" uninstall -q -y opencv-python-headless || true
+  "$E/core/bin/pip" install -q "$(grep -o '^opencv-contrib-python-headless==[0-9.]*' "$T/requirements-core.txt")"
+fi
+# anime face cascade for sync_check.py (MIT, nagadomi/lbpcascade_animeface, pinned commit)
+if [ ! -s "$M/lbpcascade_animeface.xml" ]; then
+  curl -fL --retry 3 -o "$M/lbpcascade_animeface.xml.part" \
+    https://raw.githubusercontent.com/nagadomi/lbpcascade_animeface/4433ab1ae1166ea75acfe99eb0f18709dac329a0/lbpcascade_animeface.xml
+  mv "$M/lbpcascade_animeface.xml.part" "$M/lbpcascade_animeface.xml"
+fi
 if [ ! -s "$M/big-lama.pt" ]; then
   curl -fL --retry 3 -o "$M/big-lama.pt.part" \
     https://github.com/enesmsahin/simple-lama-inpainting/releases/download/v0.1.0/big-lama.pt

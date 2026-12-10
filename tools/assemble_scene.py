@@ -3,6 +3,7 @@
 
     assemble_scene.py --config scene.json --dry-run          # boundary table only
     assemble_scene.py --config scene.json --output final/scene.mp4 --report work/report.json
+    assemble_scene.py --config scene.json --output final/scene.mp4 --sync-check   # then lip-sync check the cut
 
 Config (paths relative to the config file unless absolute):
 { "fps": 24, "size": [1280, 720], "crf": 18, "fade_in": 0.5, "fade_out": 1.0,
@@ -13,7 +14,9 @@ Config (paths relative to the config file unless absolute):
              {"id": "s2", "src": "work/s2_warp.mp4", "in": 0, "frames": 70, "speaker": "A", "line": "Text.",
               "voice": {"wav": "lines/line1.wav", "offset": 0.36}} ] }
 A shot with "voice" drops its own clip audio (set "clip_audio": true to keep it) and plays the WAV
-"offset" seconds after the shot starts (warp_lipsync.py prints that as audio_offset).
+"offset" seconds after the shot starts (warp_lipsync.py prints that as audio_offset). Mark a voice-over
+(speaker not on screen) with "vo": true so sync_check.py skips it. --sync-check runs sync_check.py on the
+finished cut (writes <output>_sync.json/.md) and exits 1 if any voiced shot fails.
 With "duck", the ambience is sidechain-compressed under the dialogue. The last frame is fully black.
 """
 import argparse, json, subprocess, sys
@@ -43,6 +46,7 @@ def main():
     ap.add_argument("--config", type=Path, required=True); ap.add_argument("--output", type=Path)
     ap.add_argument("--root", type=Path); ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--report", type=Path)
+    ap.add_argument("--sync-check", action="store_true", help="run sync_check.py on the finished cut")
     a = ap.parse_args()
     cfg = json.loads(a.config.read_text()); root = (a.root or a.config.resolve().parent).resolve()
     fps = int(cfg.get("fps", 24)); W, H = cfg.get("size", [1280, 720])
@@ -125,6 +129,12 @@ def main():
                     "-c:v", "libx264", "-crf", str(cfg.get("crf", 18)), "-preset", "medium", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-frames:v", str(total), "-t", f"{T:.4f}", str(out)], check=True)
     print(f"wrote {out} ({total} frames); voices at " + ", ".join(f"{o:.2f}s" for _, o in voices))
+    if a.sync_check and voices:
+        chk = Path(__file__).resolve().parent / "sync_check.py"
+        rc = subprocess.run([sys.executable, str(chk), "scene", "--config", str(a.config), "--video", str(out),
+                             "--out", str(out.with_suffix("")) + "_sync"]).returncode
+        print(f"sync check: {'FAIL (see ' + str(out.with_suffix('')) + '_sync.md)' if rc else 'no failures'}")
+        return rc
     return 0
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 torch==2.15.0+cpu
 rembg[cpu]==2.0.88
 onnxruntime==1.32.0
-opencv-python-headless==5.1.0.95
+opencv-contrib-python-headless==5.1.0.95   # contrib: CascadeClassifier (sync_check.py) left the main opencv 5 wheel
 numpy==2.5.5
 scipy==1.18.1
 scikit-image==0.26.0
