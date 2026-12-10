@@ -50,6 +50,7 @@ GenerateVideo with `reference_image_paths` = the model sheets + the setting, cit
 - For dialogue shots, ask the character to say the exact line with a voice direction and "lips move with the words". The generated voice is replaced later, but the generated mouth timing is what you warp.
 - Repeat the negatives: no comic panels, no panel borders, no speech bubbles, no text, no subtitles.
 - With references use `16:9` and `720p` (1080p is not available with references). 4–9 s per shot. Batches of 8–12 calls; independent shots in parallel.
+- Fast or physical action (projectile, strike, fall, impact, magic): split and prompt it per `docs/recipes/motion-and-effects.md`.
 
 Prompt templates:
 ```text

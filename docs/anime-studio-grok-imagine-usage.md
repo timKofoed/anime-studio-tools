@@ -30,6 +30,7 @@ GenerateImage and GenerateVideo are built-in Grok Bot tools: nothing to install.
 - Normal camera language: wide, MCU, CU, push-in, locked-off.
 - Gradual in-camera light changes work ("lamp light slowly warming"); exact timing does not (anime-studio-light-flash-effects).
 - Placement ("on the left") is followed loosely: regenerate once or twice, then accept and note it.
+- Fast actions (shots, throws, strikes, falls, dashes, impacts, magic): read `docs/recipes/motion-and-effects.md` first.
 
 ## What the generator cannot do (do it in post)
 - Very slow, steady camera moves (anime-studio-ultra-slow-camera-moves).
