@@ -73,7 +73,7 @@ The generated voices drift between shots, so each line gets a voice the user cho
 1. **Takes.** 2–3 takes per line with eleven_v4 and an audio tag for delivery, e.g. `[softly, relieved] They finally bloomed.` Avoid `...` unless the pause is wanted: an ellipsis made one take too long for the mouth (warp rate 0.59, visible slow motion); the take without it gave 0.70.
 2. **QA.** `line_qa.py takes/*.mp3` prints length, speech span, peak, silence share, longest pause and what Whisper hears. Drop takes that mishear the words.
 3. **Prepare.** `prep_line.py takes/l1_b.mp3 lines/line1.wav` trims to the speech (+ pads) and loudness-normalises to −18 LUFS, true peak −1.5 dB, 48 kHz.
-4. **Phrase spans.** `phrase_spans.py shots/s1.mp4 lines/line1.wav --json work/spans.json` prints Whisper words, phrases and **energy spans**. Use the energy spans: Whisper often puts the first word at 0.00.
+4. **Phrase spans.** `phrase_spans.py shots/s1.mp4 lines/line1.wav --json work/spans.json` prints Whisper words, phrases and **energy spans**. Use the **snapped** spans (Whisper phrases trimmed to loudness; energy spans when no words were heard) for **both** clip and line, and pass every phrase pair: Whisper starts in generated clips ran 0.35–0.45 s early, and mixing kinds or collapsing to one first-to-last span put the voice up to 0.5 s ahead of the mouth.
 5. **Pick the take whose phrase length is closest to the clip's own spoken span**, then warp:
 ```bash
 $PY $T/warp_lipsync.py --clip shots/s1.mp4 --clip-spans "1.92-3.16" --line-spans "0.04-1.80" \
@@ -83,6 +83,7 @@ It retimes the clip piecewise so the mouth moves while the new line speaks, and 
    If the line's speech starts later than the clip's, the tool keeps the WAV at offset 0 and slows the clip's lead-in (it prints the rate) instead of failing. `--tail` is capped at the source left after the last phrase (a note is printed); otherwise the tail would be squeezed into a few frames and play far too fast. Give action shots a long `--tail`, but only where the source has room.
    Whisper can drop the very first word of a line cut tight to its start; if a prepared line seems to lack a word, check a copy with 0.4 s of silence in front before concluding the take is bad.
 6. `mouth_motion.py work/s1_warp.mp4 --box x0,y0,x1,y1` cross-checks when the mouth moves.
+7. **Sync check, automatic:** run `sync_check.py` on every warped shot (section) and again on the finished cut (`assemble_scene.py --sync-check`); fix any `fail`/`review` before delivery. Spans, thresholds and fixes: `$ANIME_STUDIO/docs/recipes/sync-check.md`.
 
 ### h. Ambience and assembly
 ```bash
@@ -109,6 +110,7 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/split_panels.py`
 - `$ANIME_STUDIO/tools/assemble_scene.py`
 - `$ANIME_STUDIO/tools/make_ambient.py`
+- `$ANIME_STUDIO/tools/sync_check.py`
 - `$ANIME_STUDIO/tools/transcribe_check.py`
 - `$ANIME_STUDIO/tools/audiolib.py`
 - `$ANIME_STUDIO/tools/line_qa.py`

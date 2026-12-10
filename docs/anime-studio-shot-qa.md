@@ -31,6 +31,7 @@ Fixes: `docs/recipes/motion-and-effects.md`. For a composited object run `check_
 | Audio vs reference song | `$PY $T/audio_sync.py final.mp4 song.wav --song-start 0 --windows 1,10,20` | lag 0 |
 | Silences, fades, dead stops | `$PY $T/silence_check.py final.mp4 --noise -35 --min 0.3 --rms-at 250,258,262` | RMS falls into the fade |
 | Spoken lines | `$PY $T/transcribe_check.py final.mp4 --config scene.json` | every line a HIT |
+| Lip sync (runs per section and on the final cut; see `docs/recipes/sync-check.md`) | `$PY $T/sync_check.py scene --config scene.json --video final.mp4 --out work/sync/final` | no `fail`/`review` |
 | Loudness | `ffmpeg -i final.mp4 -af ebur128=peak=true -f null -` | about −16 to −14 LUFS for online video, true peak ≤ −1 dB |
 
 `segments.json` for source_match: `{"segments": [{"start": 0, "frames": 120, "src": "assets/scene.mp4", "in": 72}], "skip": [[0, 48]]}` (skip ranges where titles or fades cover the picture). Contact sheets do NOT reveal one-frame offsets; source matching does.
@@ -47,6 +48,7 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/pixel_diff.py`
 - `$ANIME_STUDIO/tools/source_match.py`
 - `$ANIME_STUDIO/tools/audio_sync.py`
+- `$ANIME_STUDIO/tools/sync_check.py`
 - `$ANIME_STUDIO/tools/silence_check.py`
 - `$ANIME_STUDIO/tools/sheet_frames.py`
 - `$ANIME_STUDIO/tools/qa_sheet.sh`
