@@ -4,7 +4,7 @@
 #   bash install.sh --song --hf  # also song analysis and HyperFrames
 #
 # Usual case: this checkout IS $ANIME_STUDIO (after
-#   git clone --depth 1 --branch v1.2 https://github.com/timKofoed/anime-studio-tools "$ANIME_STUDIO"
+#   git clone --depth 1 --branch v1.3 https://github.com/timKofoed/anime-studio-tools "$ANIME_STUDIO"
 # ) and venvs are built in place.
 # If ANIME_STUDIO points at another directory, tools/, examples/ and docs/ are copied there first.
 set -euo pipefail

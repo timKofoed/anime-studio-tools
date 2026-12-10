@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.3 (unreleased; tag after merge)
+## v1.3
 
 Merges the lessons that were only in local copies of the skills into the docs, and adds a drift checker. Synced from the Comic to Anime Studio bundle.
 
