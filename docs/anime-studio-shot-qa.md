@@ -12,6 +12,15 @@ Measure first, then look. A delivery note reports measured numbers, not intentio
 
 For a long cut, make one contact sheet per 9 shots (3 frames each: start, middle, end) and read them all; this caught a costume change in one spell shot.
 
+## Physical actions
+For every shot with a projectile, throw, strike, fall or effect, step through the action frames at full resolution, cropped to the action (`ffmpeg -i shot.mp4 -vf "select='between(n\,A\,B)',crop=W:H:X:Y,tile=3x3" -frames:v 1 act.png`). Fail the shot if:
+- the projectile does not start where it is held (nocked arrow, hand, muzzle, palm) or appears elsewhere first;
+- it moves slowly, floats or drifts instead of leaving within a few frames;
+- it travels the wrong way (backwards, off the aim line, flips screen direction across a cut);
+- something falls without accelerating, hangs in the air, or rises without a cause;
+- there is no anticipation before or follow-through after (string, cloth, hair, recoil), or extra copies of the object appear.
+Fixes: `docs/recipes/motion-and-effects.md`. For a composited object run `check_path_motion.py` and `check_composite.py` (`docs/recipes/object-compositing.md`); they list the failing frames and a `look_at` list, so you only inspect those frames.
+
 ## Measure the cut
 | Check | Command | Pass |
 |---|---|---|
@@ -22,6 +31,7 @@ For a long cut, make one contact sheet per 9 shots (3 frames each: start, middle
 | Audio vs reference song | `$PY $T/audio_sync.py final.mp4 song.wav --song-start 0 --windows 1,10,20` | lag 0 |
 | Silences, fades, dead stops | `$PY $T/silence_check.py final.mp4 --noise -35 --min 0.3 --rms-at 250,258,262` | RMS falls into the fade |
 | Spoken lines | `$PY $T/transcribe_check.py final.mp4 --config scene.json` | every line a HIT |
+| Lip sync (runs per section and on the final cut; see `docs/recipes/sync-check.md`) | `$PY $T/sync_check.py scene --config scene.json --video final.mp4 --out work/sync/final` | no `fail`/`review` |
 | Loudness | `ffmpeg -i final.mp4 -af ebur128=peak=true -f null -` | about −16 to −14 LUFS for online video, true peak ≤ −1 dB |
 
 `segments.json` for source_match: `{"segments": [{"start": 0, "frames": 120, "src": "assets/scene.mp4", "in": 72}], "skip": [[0, 48]]}` (skip ranges where titles or fades cover the picture). Contact sheets do NOT reveal one-frame offsets; source matching does.
@@ -38,6 +48,7 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/pixel_diff.py`
 - `$ANIME_STUDIO/tools/source_match.py`
 - `$ANIME_STUDIO/tools/audio_sync.py`
+- `$ANIME_STUDIO/tools/sync_check.py`
 - `$ANIME_STUDIO/tools/silence_check.py`
 - `$ANIME_STUDIO/tools/sheet_frames.py`
 - `$ANIME_STUDIO/tools/qa_sheet.sh`
