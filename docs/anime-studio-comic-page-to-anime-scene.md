@@ -36,7 +36,7 @@ Cut one character per file, plus any prop that must stay consistent. Put each cu
 ### c. Anime model sheets from the cut-outs
 Do not use the inked cut-outs as the only character reference: heavy comic rendering pulls the shots back to a comic look. Generate a **clean 2D cel-shaded anime** model sheet per character (full body, neutral pose, plain grey background) and an anime background of the setting with nobody in it. Pass the cut-out and plate as `reference_image_paths`, and paste the same fixed character block every time.
 
-Inspect each sheet: any feature that appears here (an extra accessory, a changed hairline) will appear in every shot. Keep the cut-outs as a design check.
+Inspect each sheet: any feature that appears here (an extra accessory, a changed hairline) will appear in every shot. Keep the cut-outs as a design check. Before making shots, run the reference preflight (anime-studio-grok-imagine-usage: References): one test image per cut-out, checked by eye.
 
 ### d. Plan a TV-framed shot list
 Write 3–8 shots as an ordinary episode scene: an establishing wide, action coverage, close-ups for details, reaction shots. Use normal camera language (push-in, MCU, CU). Never copy panel borders, gutters, captions or speech bubbles, and never ask for on-screen text. Give each spoken line its own shot, preferably MCU or CU so the mouth reads. Put the line and the speaker into the scene config.
