@@ -7,6 +7,13 @@ Related skills: **anime-studio-animate-still-parts** (cut-outs, clean plates, an
 ## Worked example (neutral, invented)
 "Rooftop garden": a two-panel page. Top panel: **Mara**, a woman in her thirties in a green raincoat, waters tomato plants on a city rooftop at dusk. Bottom panel: **Ilan**, a man in his thirties in a grey courier jacket, leans on a red bicycle by the rooftop door. Lines: Mara, "They finally bloomed." Ilan, "Told you they would." The example configs below are from the test run of this skill: 3 shots, 263 frames (10.96 s), 1280x720, 24 fps.
 
+## Automated path (shotlist.json + run_episode.sh)
+Write one `shotlist.json` (characters, settings, lines, shots; schema and fields: `docs/recipes/automation.md`, example `$ANIME_STUDIO/examples/shotlist_example.json`), then run every scripted step with progress and resume:
+```bash
+PYTHON=$PY bash $T/run_episode.sh /workspace/<project> --name ep1     # --from STEP, --only STEP, --list, --dry-run
+```
+Steps: `shotlist.py validate` → `check_refs.py` → `shotlist.py prompts` (GenerateVideo prompts + reference paths per shot) → clips present → `check_shots.py` → `tts_batch.py` → `auto_lipsync.py` → `build_scene.py` → rough cut → `spot_sfx.py` (only when there is no cue sheet yet) → `make_sfx.py gen` + `stem --duck-db` → `assemble_scene.py --qa` → `qa_autofix.py` → `delivery_note.py`. It stops (exit 3) only where a person is needed: clips to generate, SFX prompts to write. Read the step's `work/<step>.log` and the frames it names; the sections below explain what each step does and how to do it by hand.
+
 ## Workflow
 
 ### a. Read the page
@@ -98,6 +105,7 @@ Sound effects (spotting, layering, levels, providers, `make_sfx.py` and the `sfx
 **QA gate:** assemble every section and the final cut with `assemble_scene.py ... --qa` (runs `qa_gate.py`: sync, mouth alignment, composites, black/frozen/duplicate frames, pops, loudness, SFX cues, dialogue stem; `--qa` replaces `--sync-check`). Read only the frames in its `look_at` list: `docs/recipes/qa-gate.md`. Add `"sfx": {"cues": ...}` and per-shot `"viseme"`/`"composite"` entries to scene.json so it can check them.
 
 ### Longer episodes (many pages)
+- Prefer `run_episode.sh` (it resumes from `work/stamps/`; progress in `work/progress.json`).
 - Write a shot map (`S01:<generated file>`) to disk the moment each clip returns, and copy the clip into `shots/` right away. Generated files are only in a store until you do.
 - Run lip-sync, TTS batches and assembly with `nohup … > log &`, keep commands short, and keep a progress note that a restart can resume from.
 - A line spoken over action (no visible mouth) is a voice-only shot: `voice` with an `offset`, no warp. One long shot carrying two lines can be two entries with the same `src` and different `in`/`frames`.
@@ -124,6 +132,15 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/warp_lipsync.py`
 - `$ANIME_STUDIO/tools/viseme_lipsync.py`, `$ANIME_STUDIO/tools/get_rhubarb.sh` (recipe lipsync-visemes)
 - `$ANIME_STUDIO/tools/mouth_motion.py`
+- `$ANIME_STUDIO/tools/run_episode.sh` (whole pipeline from shotlist.json, progress + resume; recipe automation)
+- `$ANIME_STUDIO/tools/shotlist.py` (validate the shotlist, fill video prompts, list lines)
+- `$ANIME_STUDIO/tools/check_refs.py` (reference sheets and cut-outs: alpha, halo, palette match)
+- `$ANIME_STUDIO/tools/tts_batch.py` (missing lines: ElevenLabs takes, prep, word check)
+- `$ANIME_STUDIO/tools/auto_lipsync.py` (span candidates, warp, sync check, offset nudge; no hand tuning)
+- `$ANIME_STUDIO/tools/build_scene.py` (shotlist + lip-sync results -> scene.json and ambience bed)
+- `$ANIME_STUDIO/tools/spot_sfx.py` (SFX cue proposals from picture motion, anchored to shot + frame; compare with a sheet)
+- `$ANIME_STUDIO/tools/check_plates.py` (viseme plates: lists the ones to regenerate; recipe lipsync-visemes)
 Examples:
 - `$ANIME_STUDIO/examples/rooftop-scene.json`
 - `$ANIME_STUDIO/examples/sfx-cues.json`
+- `$ANIME_STUDIO/examples/shotlist_example.json`

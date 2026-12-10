@@ -23,6 +23,18 @@ one cue per event: time, what happens, the sound, layer. Ask for every shot:
 - What stays **in the air afterwards**? Settling sounds: pages fluttering, a knife's last clatter, drips.
 Skip what is off-screen or too small to matter; a clean scene with 10–16 cues in 20 s beats a busy one.
 
+**Start from proposals:** `$PY $T/spot_sfx.py propose --scene scene.json --video renders/rough.mp4 --out sfx/cues_proposed.json --sheets work/spot`
+reads the picture (camera-compensated motion on a 4×3 grid, held frames filled) and proposes cues on motion onsets
+(foley), motion peaks, impacts (motion that stops dead: `hard`, `"sync": "peak"`), cuts and flashes, each anchored
+to `shot` + `frame` with a 6-frame strip in `--sheets`. Keep, move or delete them and write each `prompt`; sounds with
+no picture event (a groan, an off-screen drip) you add by hand. `spot_sfx.py compare --proposed … --cues … --scene …`
+scores proposals against a finished sheet (precision/recall at ±2 and ±6 frames). On a 15 s test it found half of
+twelve hand cues within ±2 frames; treat it as a first pass, not a cue sheet.
+
+**Anchor cues to the picture:** a cue may give `"shot": "S07", "frame": 97` instead of `"t"`; `make_sfx.py stem` and
+`qa_gate.py` place it through the scene's shot table (`--scene scene.json`), so it stays on its frame when shots
+before it change length.
+
 ## 3. Sync
 - Put the transient of an impact on the frame where contact happens (`"sync": "peak"`); at 24 fps one frame is 42 ms
   and 2 frames off is already visible. Sounds with a slow attack (whooshes, groans) are placed by feel, starting with
@@ -58,10 +70,12 @@ mostly silence by design and pass. Keep earlier takes by bumping `"take"` on the
 ## 7. Run it
 ```bash
 $PY $T/make_sfx.py gen   --cues sfx/cues.json                       # provider from the file or --provider
-$PY $T/make_sfx.py stem  --cues sfx/cues.json --out work/sfx_stem.wav
+$PY $T/make_sfx.py stem  --cues sfx/cues.json --out work/sfx_stem.wav --scene scene.json --duck-db 6   # anchors + ducking
 $PY $T/make_sfx.py sheet --cues sfx/cues.json --out sfx/cue_sheet.md
 ```
-Then add `"sfx": {"path": "work/sfx_stem.wav", "gain_db": 0}` to the scene config and assemble. Cue times are on the
+`--duck-db 6` (or `"duck_db": 6` in the cue sheet) lowers the stem by 6 dB while a voice line plays (30 ms attack,
+200 ms release), so a hit under a word no longer pushes the true peak over −1 dBTP. Then add
+`"sfx": {"path": "work/sfx_stem.wav", "gain_db": 0}` to the scene config and assemble. Cue times are on the
 scene timeline (`"start"` lets them be episode times for an excerpt).
 
 ## 8. Providers (swappable)

@@ -1,0 +1,33 @@
+{
+ "title": "Rooftop garden",
+ "fps": 24,
+ "size": [1280, 720],
+ "fade_in": 0.5,
+ "fade_out": 1.0,
+ "total_frames": null,
+ "style": "2D anime TV series look, clean cel shading, soft dusk rim light, 16:9",
+ "characters": {
+  "M": {"name": "Mara", "look": "woman in her thirties, short dark hair, green raincoat",
+        "sheet": "refs/mara_sheet.png", "cutout": "refs/crop_mara.png", "voice": "<voice id the user picked>", "model": "eleven_v3"},
+  "I": {"name": "Ilan", "look": "man in his thirties, grey courier jacket, red bicycle",
+        "sheet": "refs/ilan_sheet.png", "voice": "<voice id the user picked>", "model": "eleven_v3"}
+ },
+ "settings": {
+  "roof": {"look": "city rooftop garden at dusk, tomato plants in crates, a rooftop door", "sheet": "refs/roof.png", "ambience": "city"}
+ },
+ "ambience": {"city": {"kind": "night"}},
+ "lines": {
+  "L01": {"speaker": "M", "text": "[quietly pleased] They finally bloomed.", "wav": "lines/L01.wav"},
+  "L02": {"speaker": "I", "text": "[teasing] Told you they would.", "wav": "lines/L02.wav"}
+ },
+ "sfx": {"cues": "sfx/cues.json", "duck_db": 6},
+ "mix": {"voice_gain_db": 4, "ambient_volume": 0.6, "limit": 0.84, "master_gain_db": -1.5, "cut_fade_ms": 8},
+ "shots": [
+  {"id": "S01", "kind": "action", "clip": "shots/S01.mp4", "characters": ["M"], "setting": "roof",
+   "action": "wide shot: she waters the tomato plants, the city behind her", "camera": "wide, slow pan right", "duration": 4},
+  {"id": "S02", "kind": "dialogue", "clip": "shots/S02.mp4", "line": "L01", "characters": ["M"], "setting": "roof",
+   "action": "she smiles at the first flowers and speaks", "camera": "medium close-up", "duration": 5},
+  {"id": "S03", "kind": "dialogue", "clip": "shots/S03.mp4", "line": "L02", "characters": ["I"], "setting": "roof",
+   "action": "he leans on his bicycle by the door and grins", "camera": "medium shot", "duration": 5}
+ ]
+}

@@ -75,6 +75,7 @@ Output format (JSON):
    - O: open, a round oval taller than wide
 
    Save them as `plates/S02/M.jpg`, `N.jpg` and so on. Look at all 7. If the head moved or changed, regenerate it. Only the mouth area is used, so changed eyebrows don't matter.
+   Then check the plates before rendering: `$PY $T/check_plates.py --plates plates/S02 --out plates/S02/plates_check.json` registers each plate on the reference (ECC, mouth masked) and flags `missing`, `pose` (head moved or scaled > 4%), `jaw` (lower face around the mouth redrawn), `no_change` (open plate same as the reference) and `same_as` (two open plates alike). Regenerate only the plates in its `"regenerate"` list (exit 1 until it is empty).
 3. Get the cues. `R=$($ANIME_STUDIO/tools/get_rhubarb.sh)`, then `$R -q -f json --extendedShapes GHX -d line.txt -o work/L01_cues.json lines/L01.wav`. That takes about 2 s per second of audio on CPU, and `-d` with the exact line text improves it.
 4. Render: `viseme_lipsync.py render --clip shots/S02.mp4 --frame 5 --box 370,70,320,320 --plates plates/S02 --cues work/L01_cues.json --audio-offset 0.46 --frames 244 --out shots_vis/S02.mp4 --debug work/S02_vis.json`. Use the original clip, not the warped one. In scene.json, set `src` to the new file and keep `voice.offset` equal to `--audio-offset`. That's about 1 s per frame on CPU.
 5. Check the result:
