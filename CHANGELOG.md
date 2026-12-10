@@ -1,6 +1,10 @@
 # Changelog
 
-## v1.3 (unreleased; tag after merge)
+## Unreleased (after v1.3)
+
+- `check_skill_drift.py`: the file comparison now ignores install-pin version strings (`--branch vX.Y`, `refs/tags/vX.Y.tar.gz`, the `anime-studio-tools-X.Y` tarball folder, "Pin the `vX.Y` tag", "at tag `vX.Y`", "check out vX.Y"). A tag cannot contain docs that name itself. Such files get an INFO line. The bundle's pinned tag must still equal the checkout's tag, which is checked separately. New `--self-check` flag.
+
+## v1.3
 
 Merges the lessons that were only in local copies of the skills into the docs, and adds a drift checker. Synced from the Comic to Anime Studio bundle.
 
