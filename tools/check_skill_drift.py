@@ -23,6 +23,13 @@ Examples
   check_skill_drift.py --json drift.json --quiet
 
 Output lines start with DRIFT, OK, SKIP or INFO. Only DRIFT lines count.
+
+Install-pin versions: the file comparison ignores install-pin version strings
+(`--branch vX.Y`, `refs/tags/vX.Y.tar.gz`, the `anime-studio-tools-X.Y` tarball
+folder, "Pin the `vX.Y` tag", "at tag `vX.Y`", "check out vX.Y"), because a tag
+cannot contain docs that name itself. Such files get an INFO line. The pin is
+checked separately: the bundle's pinned tag must equal the checkout's tag.
+`--self-check` tests this.
 Standard library only; runs with any python3.
 """
 from __future__ import annotations
@@ -127,6 +134,36 @@ def expected_files(bundle: Path) -> dict[str, bytes | Path]:
     return exp
 
 
+# Install-pin version strings. A release tag can never contain docs that name
+# that same tag, so the bundle and the tagged checkout may differ only in these.
+# They are ignored in the file comparison; the pin itself is checked separately
+# (bundle pin == checkout tag).
+VER = rb"v\d+\.\d+(?:\.\d+)?"
+# Each pattern has exactly one capturing group for the version.
+PIN_PATTERNS = [
+    rb"--branch[ =](" + VER + rb")",                                     # git clone --branch v1.3
+    rb"archive/refs/tags/(" + VER + rb")\.tar\.gz",                      # tarball URL
+    rb"anime-studio-tools-(v?\d+\.\d+(?:\.\d+)?)(?![\w.])",                      # tarball folder name
+    rb"[Pp]in(?:s|ned)?(?: the)?\s+\*{0,2}`?(" + VER + rb")`?\*{0,2}\s+tag",  # Pin the `v1.3` tag
+    rb"tag\s+\*{0,2}`(" + VER + rb")`",                                  # at tag `v1.3`
+    rb"check ?out\s+\*{0,2}`?(" + VER + rb")(?![\w.])",                 # check out `v1.3` instead of cloning again
+]
+PIN_RES = [re.compile(p) for p in PIN_PATTERNS]
+
+
+def _mask(m: re.Match) -> bytes:
+    s, e = m.span(1)
+    return m.group(0)[:s - m.start()] + b"vX.Y" + m.group(0)[e - m.start():]
+
+
+def normalize_pins(data: bytes) -> bytes:
+    if b"\0" in data:  # binary
+        return data
+    for r in PIN_RES:
+        data = r.sub(_mask, data)
+    return data
+
+
 def pinned_tag(bundle: Path) -> str | None:
     setup = bundle / "skills" / "anime-studio-setup" / "SKILL.md"
     if not setup.is_file():
@@ -195,10 +232,13 @@ def check_checkout(rep: Report, co: Path, bundle: Path | None, remote: bool, rep
             rep.drift("bundle", f"missing in checkout: {rel}", rel)
             continue
         data = src if isinstance(src, bytes) else src.read_bytes()
-        if hashlib.sha256(data).hexdigest() != sha(dst):
-            rep.drift("bundle", f"differs from bundle: {rel}", rel)
-        else:
+        if data == dst.read_bytes():
             n_same += 1
+        elif normalize_pins(data) == normalize_pins(dst.read_bytes()):
+            n_same += 1
+            rep.info("bundle", f"same except install-pin version strings (ignored; pin checked separately): {rel}", rel)
+        else:
+            rep.drift("bundle", f"differs from bundle: {rel}", rel)
     for sub, pat in (("tools", "*"), ("examples", "*"), ("docs", "*.md"), ("docs/recipes", "*.md")):
         d = co / sub
         if not d.is_dir():
@@ -284,6 +324,39 @@ def fetch_bundle(git_url: str, tmp: Path) -> Path:
     return dest / BUNDLE_DIR_NAME
 
 
+SELF_CHECK_SAME = [
+    (b"  git -c advice.detachedHead=false clone --depth 1 --branch v1.2 https://github.com/timKofoed/anime-studio-tools \"$ANIME_STUDIO\"",
+     b"  git -c advice.detachedHead=false clone --depth 1 --branch v1.3 https://github.com/timKofoed/anime-studio-tools \"$ANIME_STUDIO\""),
+    (b"#   curl -fsSL https://github.com/timKofoed/anime-studio-tools/archive/refs/tags/v1.2.tar.gz | tar -xz",
+     b"#   curl -fsSL https://github.com/timKofoed/anime-studio-tools/archive/refs/tags/v1.4.1.tar.gz | tar -xz"),
+    (b"#   mv anime-studio-tools-1.2 \"$ANIME_STUDIO\"", b"#   mv anime-studio-tools-1.3 \"$ANIME_STUDIO\""),
+    (b"Pin the `v1.2` tag. If `$ANIME_STUDIO` already has a clone, `git fetch` and check out `v1.2` instead of cloning again.",
+     b"Pin the `v1.3` tag. If `$ANIME_STUDIO` already has a clone, `git fetch` and check out `v1.3` instead of cloning again."),
+    (b"Pin tag **`v1.2`**.", b"Pin tag **`v1.3`**."),
+    (b"it clones https://github.com/timKofoed/anime-studio-tools at tag `v1.2` into `$ANIME_STUDIO`",
+     b"it clones https://github.com/timKofoed/anime-studio-tools at tag `v1.3` into `$ANIME_STUDIO`"),
+]
+SELF_CHECK_DIFFERENT = [
+    (b"Use --fps 24.", b"Use --fps 30."),
+    (b"- LaMa weight: releases/download/v0.1.0/big-lama.pt", b"- LaMa weight: releases/download/v0.2.0/big-lama.pt"),
+    (b"Run `add_flashes.py` with --peaks 8.", b"Run `add_flashes.py` with --peaks 9."),
+]
+
+
+def self_check() -> int:
+    fails = 0
+    for a, b in SELF_CHECK_SAME:
+        ok = normalize_pins(a) == normalize_pins(b) and b"vX.Y" in normalize_pins(a)
+        print(("PASS" if ok else "FAIL") + "  pin versions ignored: " + a.decode()[:90])
+        fails += not ok
+    for a, b in SELF_CHECK_DIFFERENT:
+        ok = normalize_pins(a) != normalize_pins(b)
+        print(("PASS" if ok else "FAIL") + "  other differences still seen: " + a.decode()[:90])
+        fails += not ok
+    print("SELF-CHECK PASS" if not fails else f"SELF-CHECK FAIL ({fails})")
+    return 1 if fails else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--checkout", default=os.environ.get("ANIME_STUDIO", "/workspace/anime-studio"),
@@ -298,9 +371,12 @@ def main() -> int:
     ap.add_argument("--no-local", action="store_true", help="skip check (b), the local pointer skills")
     ap.add_argument("--no-checkout", action="store_true", help="skip check (a), the checkout")
     ap.add_argument("--json", help="also write all items as JSON to this file")
+    ap.add_argument("--self-check", action="store_true", help="test that install-pin versions are ignored and other differences are not, then exit")
     ap.add_argument("--quiet", action="store_true", help="print only DRIFT lines and the summary")
     a = ap.parse_args()
 
+    if a.self_check:
+        return self_check()
     co = Path(a.checkout).expanduser().resolve()
     mapping = DEFAULT_MAP
     if a.map:
