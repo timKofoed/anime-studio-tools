@@ -8,10 +8,10 @@ The bot's skills (install, workflow, prompting) live with the Comic to Anime Stu
 
 ```bash
 export ANIME_STUDIO=${ANIME_STUDIO:-/workspace/anime-studio}
-git clone --depth 1 --branch v1.1 https://github.com/timKofoed/anime-studio-tools "$ANIME_STUDIO"
+git clone --depth 1 --branch v1.2 https://github.com/timKofoed/anime-studio-tools "$ANIME_STUDIO"
 # If git is missing:
-#   curl -fsSL https://github.com/timKofoed/anime-studio-tools/archive/refs/tags/v1.1.tar.gz | tar -xz
-#   mv anime-studio-tools-1.1 "$ANIME_STUDIO"
+#   curl -fsSL https://github.com/timKofoed/anime-studio-tools/archive/refs/tags/v1.2.tar.gz | tar -xz
+#   mv anime-studio-tools-1.2 "$ANIME_STUDIO"
 bash "$ANIME_STUDIO/install.sh"            # core venv + LaMa + ffmpeg fallback
 # bash "$ANIME_STUDIO/install.sh" --song --hf   # also song analysis and HyperFrames
 bash "$ANIME_STUDIO/tools/smoke_test.sh"   # every line should say PASS

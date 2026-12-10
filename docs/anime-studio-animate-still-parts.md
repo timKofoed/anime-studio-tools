@@ -54,11 +54,16 @@ No bright edge halo or green fringe; props stay rigid (cut a separate hand-and-t
 
 
 Upstreams: rembg (MIT) https://github.com/danielgatis/rembg · BiRefNet (MIT) https://github.com/ZhengPeng7/BiRefNet · LaMa (Apache-2.0) https://github.com/advimman/lama
+## Moving objects along an exact path (arrow, thrown weapon, magic shot)
+When the video model makes a projectile float, drift or change shape, move the object by script instead and composite it onto the real frame: `key_object.py` (cut the object out of a green-screen frame), `path_guide.py` (draw the Bézier path and end mark as a guide image), `composite_object.py` (move, blur, remove the original, paste). Then run `check_path_motion.py` and `check_composite.py` (anime-studio-shot-qa); only the frames they list need a look. Steps and the rule for compositing in the scene or cutting to a follow shot: `$ANIME_STUDIO/docs/recipes/object-compositing.md`.
+
 ## Tools
 After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` also live in `tools/`):
 - `$ANIME_STUDIO/tools/cutout.py`
 - `$ANIME_STUDIO/tools/clean_plate.py`
 - `$ANIME_STUDIO/tools/animate_parts.py`
 - `$ANIME_STUDIO/tools/key_composite.py`
+- `$ANIME_STUDIO/tools/objpath.py` (shared path maths), `key_object.py`, `path_guide.py`, `composite_object.py` (recipe object-compositing)
 Examples:
 - `$ANIME_STUDIO/examples/rooftop-panel.json`
+- `$ANIME_STUDIO/examples/object_path_example.json`

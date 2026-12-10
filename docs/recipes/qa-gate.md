@@ -1,0 +1,70 @@
+# Recipe: the QA gate (one script, only the flagged frames get reasoning)
+
+Read this before delivering any section or cut, and when `qa_gate.py` reports something. The rule: scripts make each step right, `qa_gate.py` checks the result, and you look only at the frames it lists. Do not step through a cut by eye.
+
+## Run it
+```bash
+# a section or the final cut, right after assembling (--qa runs the gate on the new file)
+$PY $T/assemble_scene.py --config scene.json --output renders/final.mp4 --qa
+# or on any existing render
+$PY $T/qa_gate.py --config scene.json --video renders/final.mp4 --out work/qa/final
+# before there is a video: per-shot checks only (sync, viseme, composite)
+$PY $T/qa_gate.py --config scene.json --out work/qa/shots
+```
+Useful flags: `--skip transcript,sync` (quick pass), `--only sfx,loudness`, `--reuse` (reuse sync, viseme and composite results newer than the video), `--set frozen_review=24` (one threshold). `--qa-skip` does the same on `assemble_scene.py`.
+Exit code: 0 pass, 1 fail, 2 review only. Last stdout line: `QA_GATE REVIEW: 8 range(s) to look at -> work/qa/final.json`.
+
+## Output
+`<out>.json`: `overall`, `checks.<name>` (`status`, `summary`, `items`, `metrics`, `thresholds`), `waived`, and one flat list:
+```json
+"look_at": [{"start_frame": 3088, "end_frame": 3106, "time_s": 128.667, "check": "frozen", "shot": "S24",
+             "severity": "review", "reason": "picture frozen for 19 frames (0.79 s)"}]
+```
+`<out>.md` is the same as a short table plus the list. Frames are 0-based frames of the checked video. Open only those ranges (`sheet_frames.py`, or `ffmpeg -i v.mp4 -vf "select=between(n\,A\,B),tile=3x3" -frames:v 1 x.png`), decide, fix the step that made them, and re-run with `--reuse`. A `fail` blocks delivery; a `review` is either fixed or named in the delivery note.
+
+## Checks and default thresholds
+| Check | What it measures | review / fail |
+|---|---|---|
+| `length` | frame count, fps, size vs scene.json; audio vs video length | A/V gap over 0.05 s / over 0.10 s; any count, fps or size mismatch fails |
+| `black` | black frames (mean luma ≤ 20, p99 ≤ 40) outside the fades and `black_ok`; last frame black when `fade_out` is set | none / any |
+| `frozen` | runs of identical frames (mean change < 0.02) | ≥ 18 frames (0.75 s) / ≥ 48 frames (2 s); shots with `"hold": true` skipped |
+| `duplicates` | a cut whose first frame equals the previous shot's last; 3 or more repeated frames inside an un-warped, smoothly moving shot | repeats / the cut case |
+| `picture_pops` | jumps that are not at a shot boundary; one-frame flashes or stale frames (frame differs from both neighbours, which match) | a jump or stepped motion (jumps every k frames) / a one-frame pop |
+| `audio_pops` | single-sample clicks (second difference over the local RMS ≥ 10, step ≥ 0.25 anywhere; ≥ 8 and ≥ 0.05 at a cut); level jump over a cut with no dialogue (≥ 12 dB, above −35 dB) | clicks elsewhere, level jumps / a click at a cut |
+| `loudness` | integrated LUFS, true peak, full-scale samples | outside −18…−12 LUFS or above −1.0 dBTP / outside −24…−9, above −0.3 dBTP or clipped samples |
+| `silent_gaps` | mix silent (below −70 dB) for 0.4 s or more; each placed voice WAV is in the mix (not more than 9 dB below it) | silent gap / silent gap under a line, or a line missing from the mix |
+| `sfx` | every cue of `sfx.cues`: energy onset (or peak, for `"sync": "peak"`) within ±0.10 s of its time, not clipped (≥ −0.3 dBFS), peak not under −30 dBFS, nothing audible, and present in the final mix | none / any |
+| `transcript` | `transcribe_check` on the dialogue stem rebuilt from scene.json (voice WAVs at their offsets), never on the mix: Whisper hallucinates on SFX | coverage 0.5–0.7 / below 0.5 |
+| `sync` | `sync_check.py scene` (its `failures.json`) | its `review` / its `fail` |
+| `viseme` | `viseme_lipsync.py check` for every shot with `"viseme"` | none / failing frames |
+| `composite` | `check_path_motion.py` and `check_composite.py` for every shot with `"composite"` | none / failing frames |
+
+## scene.json keys it reads
+```json
+{ "sfx": {"path": "work/sfx_stem.wav", "cues": "sfx/cues.json"},
+  "shots": [
+    {"id": "S02", "src": "shots_vis/S02.mp4", "frames": 247, "voice": {"wav": "lines/L01.wav", "offset": 0.65},
+     "viseme": {"clip": "shots/S02.mp4", "frame": 5, "box": "370,70,320,320", "plates": "plates", "debug": "shots_vis/S02_vis.json"}},
+    {"id": "S50", "src": "shots/S50_comp.mp4", "frames": 96,
+     "composite": {"spec": "arrow/path.json", "base": "shots/S50.mp4", "clean": "arrow/clean.mp4", "layer": "arrow/layer", "offset": 0}},
+    {"id": "T1", "src": "shots/title.mp4", "frames": 72, "hold": true} ],
+  "qa": {"black_ok": [[0, 12]], "hold_ok": [[300, 340]], "flash_ok": [[500, 502]], "audio_ok": [[900, 910]],
+         "thresholds": {"frozen_review": 24},
+         "waive": [{"check": "sync", "shot": "S08", "note": "checked by eye, short line"}]} }
+```
+`sfx.cues` is the cue sheet of `make_sfx.py` (the gate fails if it is set without `sfx.path`). `viseme.comp` and `composite.comp` default to the shot's `src`; checker frames map to the cut as shot start + clip frame − the shot's `in`. Shots marked `"flash": true` skip the pop checks (light flashes). A waiver needs a `shot` or `frames` and a note; waived items move to `waived` in the JSON and no longer count.
+
+## How to act on a flag
+- `sync`, `viseme`, `composite`: follow the recipes `sync-check.md`, `lipsync-visemes.md`, `object-compositing.md`; their JSON files sit next to the gate's output.
+- `sfx`: re-time or re-generate that cue (`sfx-foley.md`), re-make the stem, re-assemble.
+- `picture_pops` stepped motion or a jump inside a source clip: regenerate the clip or cover it with a cut; a splice inside a warp: re-warp that shot.
+- `frozen` at the end of a warped shot: the source ran out; use a longer take or shorten the shot.
+- `audio_pops` at a cut: add a 5–10 ms fade at that join; elsewhere: look at the cue or the bed there.
+- `transcript`: the line is not audible in the dialogue stem (wrong WAV, offset or take); fix the voice, not the mix.
+
+## Limits
+- Picture checks work on a 320-pixel gray copy: they find jumps, freezes and black frames, not small drawing errors.
+- The click detector sees single-sample discontinuities; a crackle or fire bed with sharp transients can still show up as a `review`.
+- Two overlapping SFX cues are judged inside their own windows (from the end of the previous cue to the start of the next).
+- `sync` needs `models/lbpcascade_animeface.xml` (`setup_envs.sh`). Without it the gate reports a `review` for that, because the sync verdicts are then unreliable.
+- A passing gate means the measured things are right. It does not judge story, framing or style.

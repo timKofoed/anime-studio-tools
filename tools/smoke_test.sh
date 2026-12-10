@@ -55,5 +55,49 @@ run "composite_object.py (procedural, telea)" "$PYC" "$T/composite_object.py" "$
 run "check_path_motion.py (layer + frame difference)" bash -c "'$PYC' '$T/check_path_motion.py' '$W/path.json' --layer '$W/layer' --out '$W/c1.json' && '$PYC' '$T/check_path_motion.py' '$W/path.json' --video '$W/comp.mp4' --reference '$W/clean.mp4' --out '$W/c2.json'"
 run "check_composite.py" "$PYC" "$T/check_composite.py" "$W/path.json" --base "$W/base.mp4" --clean "$W/clean.mp4" --comp "$W/comp.mp4" --layer "$W/layer" --out "$W/c3.json"
 run "check_composite.py flags an unremoved object" bash -c "! '$PYC' '$T/check_composite.py' '$W/path.json' --base '$W/base.mp4' --clean '$W/base.mp4' --out '$W/c4.json' >/dev/null"
+# qa_gate.py (offline, synthetic): a clean render passes; a black frame, a clipped SFX cue and a missing cue are each flagged
+mkdir -p "$W/qa"
+"$PYC" - "$W/qa" <<'PYEOF' >"$W/qa/gen.log" 2>&1
+import sys, json, subprocess, numpy as np
+D = sys.argv[1]; SR = 48000; fps = 24; n = 72
+def build(name, bad):
+    w = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "320x180", "-r", str(fps), "-i", "-",
+                          "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "10", f"{D}/{name}_v.mp4"], stdin=subprocess.PIPE)
+    rng = np.random.RandomState(1)
+    for i in range(n):
+        f = np.full((180, 320, 3), 120, np.uint8); f[:, :, 1] = 90 + abs((i * 2) % 60 - 30)
+        x = 20 + i * 4; f[60:120, x:x + 40] = (30, 60, 200); f += rng.randint(0, 6, f.shape).astype(np.uint8)
+        if bad and i == 30: f[:] = 0                                   # one black frame mid-shot
+        w.stdin.write(f.tobytes())
+    w.stdin.close(); w.wait()
+    t = np.arange(int(SR * n / fps)) / SR; x = np.zeros_like(t)
+    def tone(t0, d, amp, hz):
+        k = (t >= t0) & (t < t0 + d); x[k] += amp * np.sin(2 * np.pi * hz * t[k]) * np.minimum(1, (t[k] - t0) / 0.005)
+    tone(0.5, 0.5, 0.3, 220)                                           # cue "ok": healthy
+    tone(1.0, 0.5, 3.0 if bad else 0.3, 330)                           # cue "clip": over full scale when bad
+    if not bad: tone(2.0, 0.5, 0.3, 440)                               # cue "gone": missing when bad
+    x = np.clip(x, -1, 1).astype(np.float32); open(f"{D}/{name}_sfx.raw", "wb").write(np.stack([x, x], 1).tobytes())
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", f"{D}/{name}_sfx.raw", f"{D}/{name}_sfx.wav"], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{D}/{name}_v.mp4", "-i", f"{D}/{name}_sfx.wav", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac",
+                    "-b:a", "192k", "-shortest", f"{D}/{name}.mp4"], check=True)
+    json.dump({"cues": [{"id": "ok", "t": 0.5, "dur": 0.5, "prompt": "x"}, {"id": "clip", "t": 1.0, "dur": 0.5, "prompt": "x"},
+                        {"id": "gone", "t": 2.0, "dur": 0.5, "prompt": "x"}]}, open(f"{D}/cues.json", "w"))
+    json.dump({"fps": fps, "size": [320, 180], "shots": [{"id": "A", "src": f"{name}_v.mp4", "frames": n}],
+               "sfx": {"path": f"{name}_sfx.wav", "cues": "cues.json"}}, open(f"{D}/{name}.json", "w"))
+build("good", False); build("bad", True)
+PYEOF
+run "qa_gate fixtures (synthetic render, good and bad)" test -s "$W/qa/bad.mp4"
+QG="$PYC $T/qa_gate.py --only length,black,frozen,duplicates,picture_pops,sfx"
+run "qa_gate.py passes a clean render" bash -c "cd '$W/qa' && $QG --config good.json --video good.mp4 --out good_qa"
+cat >"$W/qa/assert_bad.py" <<'PYEOF'
+import json
+r = json.load(open("bad_qa.json")); L = r["look_at"]; txt = " | ".join(f"{x['check']}:{x['start_frame']}:{x['reason']}" for x in L)
+assert r["overall"] == "fail", r["overall"]
+assert any(x["check"] == "black" and x["start_frame"] <= 30 <= x["end_frame"] for x in L), txt
+assert any(x["check"] == "sfx" and "cue clip" in x["reason"] and "clipping" in x["reason"] for x in L), txt
+assert any(x["check"] == "sfx" and "cue gone" in x["reason"] for x in L), txt
+assert not any(x["check"] == "sfx" and "cue ok" in x["reason"] for x in L), txt
+PYEOF
+run "qa_gate.py flags the black frame, the clipped cue and the missing cue (exit 1)" bash -c "cd '$W/qa' && ! $QG --config bad.json --video bad.mp4 --out bad_qa >/dev/null && '$PYC' assert_bad.py"
 rm -rf "$W"
 [ $fail = 0 ] && echo "ALL PASS" || { echo "SOME FAILED"; exit 1; }

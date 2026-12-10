@@ -95,6 +95,8 @@ $PY $T/assemble_scene.py --config scene.json --output final/scene.mp4 --report w
 A shot with `voice` drops its own clip audio and plays the WAV `offset` s after the shot starts. With `"duck": true` the bed is sidechain-compressed under the dialogue (threshold 0.02, ratio 4, attack 40 ms, release 500 ms). `fit` per shot: `cover` (default, fill and centre-crop), `pad` or `stretch`, so a panel with another aspect ratio is not distorted. Fades in and out; the last frame is fully black. The test mix came out at −14.9 LUFS, peak −2.4 dB.
 Sound effects (spotting, layering, levels, providers, `make_sfx.py` and the `sfx` stem key): read `docs/recipes/sfx-foley.md`.
 
+**QA gate:** assemble every section and the final cut with `assemble_scene.py ... --qa` (runs `qa_gate.py`: sync, mouth alignment, composites, black/frozen/duplicate frames, pops, loudness, SFX cues, dialogue stem; `--qa` replaces `--sync-check`). Read only the frames in its `look_at` list: `docs/recipes/qa-gate.md`. Add `"sfx": {"cues": ...}` and per-shot `"viseme"`/`"composite"` entries to scene.json so it can check them.
+
 ### Longer episodes (many pages)
 - Write a shot map (`S01:<generated file>`) to disk the moment each clip returns, and copy the clip into `shots/` right away. Generated files are only in a store until you do.
 - Run lip-sync, TTS batches and assembly with `nohup … > log &`, keep commands short, and keep a progress note that a restart can resume from.
@@ -124,3 +126,4 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/mouth_motion.py`
 Examples:
 - `$ANIME_STUDIO/examples/rooftop-scene.json`
+- `$ANIME_STUDIO/examples/sfx-cues.json`
