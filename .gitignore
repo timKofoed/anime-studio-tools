@@ -6,8 +6,10 @@ __pycache__/
 *.pyc
 site-packages/
 node_modules/
+node22
 node22/
-hf/node_modules/
+node-v*/
+hf/
 .cache/
 .hyperframes/
 models/

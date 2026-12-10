@@ -2,13 +2,13 @@
 
 ## Core rules
 1. Measured sync is a reference point, not a cut target. Deliberate near-alignment reads as human.
-2. Offsets: ±2–4 frames reads as "almost on"; 6–12 frames is clear anticipation or lag; 12–48 frames (1–4 beats) is a sound bridge. ±1 frame is noise.
+2. Offsets: ±2–4 frames reads as "almost on"; 6–12 frames is clear anticipation or lag; 12–48 frames (1–4 beats) is a sound bridge. ±1 frame is noise; from about 2 frames off it starts to read.
 3. J-cut: the audio arrives before its picture. L-cut: it lingers after the cut. Let lyric-literal images lag their words by half a beat to two beats.
-4. Plan cuts on phrase boundaries (4 or 8 bars), then nudge each by −6 to +6 frames. Movement in a shot can carry the beat instead of a cut.
+4. Plan cuts on phrase boundaries (4 or 8 bars), then nudge each by −6 to +6 frames. Off-beat cuts make the on-beat ones hit harder. Movement in a shot can carry the beat instead of a cut.
 5. Keep exact frame-on hits for 2–3 moments per song, usually the biggest energy jumps.
 6. Prefer long holds; for painful subjects use restraint. Speed up only when the song truly asks for it.
 7. Transitions: hard cut by default; dissolve to pass time; dip to black for weight or an ending; smash cut for shocks.
-8. Emotion first, then story, then rhythm (Murch's Rule of Six).
+8. Emotion first, then story, then rhythm (Murch's Rule of Six). Use match cuts to join scenes. Choose literal or counterpoint imagery per lyric on purpose.
 
 For dialogue scenes: give each line its own shot when you can, cut on the reaction rather than mid-word, and let a line's tail run 6–18 frames over the next shot (L-cut) when the reaction matters.
 

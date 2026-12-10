@@ -23,7 +23,7 @@ It uses the system Chrome (`/usr/bin/google-chrome`) in screenshot mode if no ch
 $HF check --json .                      # must report ok
 $HF render . -o renders/cut.mp4 --fps 24 --quality delivery
 ```
-Ignore the desktop-app upsell line. Then (anime-studio-shot-qa): ffprobe frame count = planned total; last frame black if faded; `source_match.py` with offset 0 everywhere (contact sheets do not reveal one-frame offsets); `cut_detect.py` at planned frames; `audio_sync.py` lag 0.
+Ignore the desktop-app upsell line. Encode a mobile copy with ffmpeg (540p, CRF 28, `-movflags +faststart`). Web fonts used in text (e.g. a pixel font) go into the project's `assets/` as files. Then (anime-studio-shot-qa): ffprobe frame count = planned total; last frame black if faded; `source_match.py` with offset 0 everywhere (contact sheets do not reveal one-frame offsets); `cut_detect.py` at planned frames; `audio_sync.py` lag 0.
 
 Test (Dec 2026): a 120-frame composition (5 s of the rooftop scene from frame 72, a title with a GSAP ease, 12-frame fade) – `check` ok, render 7.8 s, 120 frames, source_match all offsets 0 and no duplicate frames.
 

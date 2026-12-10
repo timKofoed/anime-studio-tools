@@ -23,6 +23,8 @@ Disk: about 4 GB for the core, plus about 4.5 GB with song analysis. CPU only.
 
 Run a tool with `$ANIME_STUDIO/envs/core/bin/python $ANIME_STUDIO/tools/<tool>.py --help`. Song analysis uses `envs/song/bin/python`.
 
+Update an existing clone with `git -C "$ANIME_STUDIO" fetch --tags && git -C "$ANIME_STUDIO" checkout <tag>` and re-run `install.sh` (see `docs/anime-studio-setup.md`). `python3 $ANIME_STUDIO/tools/check_skill_drift.py --help` checks the install against the release tags and the skill bundle it is synced from. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## Layout
 
 | Path | What |

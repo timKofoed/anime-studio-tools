@@ -10,6 +10,7 @@ ap.add_argument('--model', default='small'); ap.add_argument('--fps', type=int, 
 ap.add_argument('--lang', default='en'); ap.add_argument('--no-demucs', action='store_true')
 ap.add_argument('--style', help='style prompt file of the song generator (loose mood context only)')
 ap.add_argument('--alias', action='append', default=[], help='word=spelling sent to the aligner, e.g. gonna=gonna; repeatable (for slang Whisper spells differently)')
+ap.add_argument('--heard-as', action='append', default=[], metavar='VARIANT=WORD', help='extra fuzzy match for re-detection: Whisper hearing VARIANT counts as WORD, e.g. lull=lol; repeatable')
 ap.add_argument('--verify-model', default='small')
 ap.add_argument('--no-redetect', action='store_true')
 ap.add_argument('--no-verify', action='store_true')
@@ -206,8 +207,11 @@ if mode == 'forced-align' and not a.no_verify:
         l['heard'] = heard; l['match'] = round(r_, 2)
         if r_ < 0.5: l['flags'].append('not_heard' if r_ < 0.25 else 'sung_differently'); l['suspect'] = True
 # targeted re-detection of flagged lines (spoken words, quiet/buried lines)
-CANON = {}  # extra fuzzy-match equivalences for odd words; filled from --alias
+CANON = {}  # extra fuzzy-match equivalences for odd words; filled from --alias and --heard-as
 for k_, v_ in ALIAS.items(): CANON[k_] = v_
+for x_ in a.heard_as:
+    if '=' in x_:
+        k_, v_ = x_.lower().split('=', 1); CANON[k_.strip()] = v_.strip()
 def canon(t): return ' '.join(CANON.get(x, x) for x in t.split())
 def fuzzy(want, heard):
     return difflib.SequenceMatcher(None, canon(want), canon(heard)).ratio() if heard else 0.0

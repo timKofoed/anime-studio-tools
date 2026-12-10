@@ -22,7 +22,8 @@ Core rule: the lyric is what the song says; the video shows what it feels like. 
 - ONE concrete world as the spine: the human counterpart of the metaphor, not the metaphor itself (a song about deep-sea fish → a winter city at night).
 - Inside it, **4–6 recurring locations** before listing clips. Every clip is a return to one of them; at most about 3 one-off scenes per song.
 - Each return shows a visible change (light, weather, objects, time of day) along a motif arc. Reuse generated shots re-graded or re-framed (mark them R). One reference still per location (and per character) for every return.
-- Make sound-only events visible: a knock, a ring, a click has to read with the sound off.
+- Recurring animals or props belong to a location and can travel between locations to link them without explanation (mugs, a dog: flat → cabin).
+- Make sound-only events visible: a knock, a ring, a click has to read with the sound off (the phone visibly buzzes, a lamp visibly switches on, a torch beam shows under the door).
 - For an anime-style video: a small cast with fixed character blocks and model sheets (anime-studio-grok-imagine-usage).
 
 ## 4. Modes and ratios
@@ -32,7 +33,7 @@ Core rule: the lyric is what the song says; the video shows what it feels like. 
 | Implied (I) | human trace or aftermath, cause off-screen | 35–45% |
 | Symbolic (S) | place, weather or object standing for the state | 25–40% |
 | Counterpoint (C) | contradicts words or music | 5–15%, max 1 per section |
-Flex by song (story songs go more implied; metaphor-heavy songs use less symbolic), by section (verses implied, choruses symbolic, final chorus is where literal pays off) and by genre.
+Flex by song: story or confessional songs go 45–50% implied, ~25% symbolic; metaphor-heavy songs use LESS symbolic (symbols on symbols go vague) and push implied to ~45%; anthemic or dance songs tolerate more literal and counterpoint. By section: verses lean implied, choruses symbolic, bridges and breaks symbolic or abstract, quiet passages implied, the final chorus is where literal pays off. By genre: slow, ambient or drill songs support long symbolic holds; up-tempo pop needs concrete, readable images per cut.
 
 ## 5. Literal rules
 - Cap the song's own metaphor world at about 30% of clips; save it for peaks, the lyric turn, the last peak.
@@ -41,21 +42,27 @@ Flex by song (story songs go more implied; metaphor-heavy songs use less symboli
 
 ## 6. Arty-vague guards
 - Every symbolic shot names a concrete place, object or time ("24-hour laundromat at 3 a.m., drums turning" passes; "darkness and light" fails).
-- It stays in the backbone world or carries a motif. At most 2 symbolic clips in a row. Pure abstract textures ≤ ~10%.
-- Every symbol must read with the sound off.
+- It stays in the backbone world or carries a motif; never free-floating. At most 2 symbolic clips in a row, then an implied or literal clip re-grounds the story. Pure abstract textures ≤ ~10%.
+- Every symbol must read with the sound off; if it only works with the line playing, it's a rebus.
 
 ## 7. Motifs (2–3)
-One object, one place or element, optionally one gesture. Each changes state over 3–5 appearances (neutral → threatened or lost → transformed). The last appearance re-reads an earlier shot. Each motif ≤ 40% of clips.
+One object, one place or element, optionally one gesture. Each changes state over 3–5 appearances (neutral → threatened or lost → transformed). The last appearance re-reads an earlier shot, best when it coincides with the last literal reveal. Each motif ≤ 40% of clips, and not in adjacent clips unless as a deliberate match cut. Light events made in post can carry a motif arc (a window lit alone → answered → in sync).
 
 ## 8. Generate, tag, lint
-- ≥ 3 candidates per section using ≥ 3 techniques (feeling → sensation → place, the weather of it, the object left behind, scale shift, opposite emotion, the unsaid scene, an ordinary-life version of the metaphor, sound → image, POV swap).
+- ≥ 3 candidates per section using ≥ 3 techniques (feeling → sensation → place, the weather of it, the object left behind, scale shift, opposite emotion, the unsaid scene, an ordinary-life version of the metaphor, sound → image, a random-domain hop, POV swap).
 - Keep the cut grid from song analysis and editing craft; change content only.
 - Tag every clip: mode, feeling word, motif state, technique, why it fits the FEELING.
-- Lint: if more than 1 in 5 clips is justified only by "the lyric says X", rework. No image type more than 3 times. At least 2 clips leave a question open. Mute test: the list alone tells an arc.
-- Breaking a rule on purpose is fine once or twice per video; say which rule and why.
+- Lint: if more than 1 in 5 clips is justified only by "the lyric says X", rework. Noun test: flag prompts that contain a noun from their own lyric line. No image type more than 3 times. At least 2 clips leave a question open. Mute test: the list alone tells an arc.
+- Breaking a rule on purpose is fine once or twice per video (a literal shot in the first chorus, a fourth one-off scene, a long abstract hold); say which rule and why.
+- Then go to review or build straight through (anime-studio-music-video-workflow, intake).
 
 ## 9. Constraints
-- Ask the user about faces and people. If they want none, use backs, silhouettes, hands, distant figures and aftermath (the empty flat after the party). No crowds by default.
+- Ask the user about faces and people. If they want none, use backs, silhouettes, hands, distant figures and aftermath (the empty flat after the party). No crowds by default. If people are wanted, back or silhouette views keep generations consistent.
+
+## 10. Lessons
+- Illustrating the song's own metaphor line by line (the creature the song names, shown again and again) read as too literal. Fix: a human backbone world, the metaphor only at peaks, motifs with states.
+- A plan of about 15 disconnected places was rejected; 5 recurring locations plus 1 one-off, with props travelling between them, worked.
+- A companion animal shown early contradicted a song about loneliness (see element meanings).
 
 ## Reference: approaches, case studies, draft method
 

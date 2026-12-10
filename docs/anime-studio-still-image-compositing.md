@@ -5,4 +5,4 @@
 3. Text: render at the page size and check the glyphs. Test every special character (arrows, dashes, accents) against the font's cmap and fall back to another font for missing ones. Pixel fonts with ligatures need `layout_engine=ImageFont.Layout.BASIC`. Measure width per character when fonts are mixed. Use fonts whose licence allows commercial use (e.g. SIL OFL from Google Fonts) and note them.
 4. Check every page: any provided checker (size, not blank, colour sample points), then LOOK at each page at reduced size.
 5. Look for duplicated text (a logo that already contains the name), stray icons, empty regions, clipped or overlapping text, missing-glyph boxes, wrong scale.
-6. Report: output paths, improvised parts, spec ambiguities (never silently deviate), weak assets.
+6. Report: output paths, improvised parts, spec ambiguities (never silently deviate), weak assets. Only write where told (the pages folder, your own scratch); no git operations in other projects' repos; keep your own compose script as a separate file unless told to replace theirs.

@@ -34,6 +34,7 @@ export PATH="$HOME/bin:$PATH"              # if a static ffmpeg was installed in
 Pin the `v1.2` tag. If `$ANIME_STUDIO` already has a clone, `git fetch` and check out `v1.2` instead of cloning again.
 
 - ffmpeg: the system one is used when it has ffprobe and libx264. Otherwise the installer puts a static GPL-3 build (johnvansickle.com) in `~/bin`. The last resort is the `imageio-ffmpeg` wheel (BSD-2 wrapper around an LGPL/GPL ffmpeg binary), which has no ffprobe. Using ffmpeg as a command-line tool does not put its licence on your videos; do not redistribute the binary.
+- Off the box (your own Debian/Ubuntu machine or a Mac), install the system parts first: ffmpeg, python3 with venv, git, curl, DejaVu fonts, and Chrome or Chromium for HyperFrames (Mac: `brew install ffmpeg python git` and the google-chrome cask).
 - Torch comes from the PyTorch CPU index. Plain PyPI torch on Linux pulls several GB of CUDA libraries.
 - Do not `pip install simple-lama-inpainting`; it fails on Python 3.13. `clean_plate.py` loads the weight with `torch.jit`.
 
@@ -52,6 +53,12 @@ It checks ffmpeg and the filters the workflow needs, imports, `--help` on every 
 ## Run tools
 
 `$ANIME_STUDIO/envs/core/bin/python $ANIME_STUDIO/tools/<tool>.py --help`. Song analysis uses `envs/song/bin/python`. Shared helpers such as `mvlib.py` live in `$ANIME_STUDIO/tools` and are on the import path of the other tools.
+
+## Update and drift check
+
+To update a git checkout: `git -C "$ANIME_STUDIO" fetch --tags && git -C "$ANIME_STUDIO" checkout <tag>`, then re-run `install.sh` (it keeps existing envs and only adds what is missing). If `git -C "$ANIME_STUDIO" diff <old> <tag> --stat -- tools/requirements-*.txt` shows changes, also run `$ANIME_STUDIO/envs/core/bin/pip install -r $ANIME_STUDIO/tools/requirements-core.txt` (and `envs/song` with `requirements-song.txt`). Then run the smoke test.
+
+`python3 $ANIME_STUDIO/tools/check_skill_drift.py --fetch-bundle` (or `--bundle "/path/to/grokbots/Comic to Anime Studio"`) checks that the checkout is on a release tag with no local edits, is not behind the latest release, matches the tag pinned here, and equals what the bundle would sync; and that local skills which point at this bundle hold no script copies and reference `$ANIME_STUDIO`. It prints one DRIFT line per problem and exits 1 on drift. `--no-local` skips the local-skill check on a box without pointer skills; `--help` lists everything.
 
 ## Public upstreams and licences
 
