@@ -6,14 +6,17 @@
 
 Config (paths relative to the config file unless absolute):
 { "fps": 24, "size": [1280, 720], "crf": 18, "fade_in": 0.5, "fade_out": 1.0,
-  "ambient": {"path": "work/bed.wav", "volume": 1.0, "duck": true},
+  "ambient": {"path": "work/bed.wav", "volume": 1.0, "duck": true, "offset": 0},
+  "sfx": {"path": "work/sfx_stem.wav", "gain_db": 0},   (stem from tools/make_sfx.py; optional)
   "fit": "cover",  (per shot too: cover = fill + centre-crop, pad, or stretch)
   "voice_gain_db": 4, "clip_gain_db": 0, "limit": 0.84, "master_gain_db": -1.5,
   "shots": [ {"id": "s1", "src": "shots/s1.mp4", "in": 0, "frames": 120},
              {"id": "s2", "src": "work/s2_warp.mp4", "in": 0, "frames": 70, "speaker": "A", "line": "Text.",
               "voice": {"wav": "lines/line1.wav", "offset": 0.36}} ] }
 A shot with "voice" drops its own clip audio (set "clip_audio": true to keep it) and plays the WAV
-"offset" seconds after the shot starts (warp_lipsync.py prints that as audio_offset).
+"offset" seconds after the shot starts (warp_lipsync.py prints that as audio_offset); a negative offset
+cuts the start of the line (for an excerpt that starts mid-line). ambient "offset" starts the bed that far in.
+The sfx stem (tools/make_sfx.py) is laid from 0 s and is not ducked; keep hits out of words when spotting.
 With "duck", the ambience is sidechain-compressed under the dialogue. The last frame is fully black.
 """
 import argparse, json, subprocess, sys
@@ -94,8 +97,9 @@ def main():
         lab = []
         for wav, off in voices:
             if not wav.is_file(): sys.exit(f"missing {wav}")
-            inputs += ["-i", str(wav)]; ms = int(round(off * 1000))
-            fc.append(f"[{idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+            inputs += ["-i", str(wav)]; ms = max(0, int(round(off * 1000)))
+            cut = f"atrim=start={-off:.4f},asetpts=PTS-STARTPTS," if off < 0 else ""
+            fc.append(f"[{idx}:a]{cut}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
                       f"volume={cfg.get('voice_gain_db', 4)}dB,adelay={ms}|{ms},apad=whole_dur={T}[d{idx}]")
             lab.append(f"[d{idx}]"); idx += 1
         fc.append("".join(lab) + f"amix=inputs={len(lab)}:duration=longest:normalize=0,atrim=0:{T},asplit=2[dlg][key]")
@@ -104,8 +108,8 @@ def main():
     if amb.get("path"):
         p = res(amb["path"], root)
         if not p.is_file(): sys.exit(f"missing {p}")
-        inputs += ["-stream_loop", "-1", "-i", str(p)]
-        fc.append(f"[{idx}:a]atrim=0:{T},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+        inputs += ["-stream_loop", "-1", "-i", str(p)]; ao = float(amb.get("offset", 0))
+        fc.append(f"[{idx}:a]atrim={ao}:{ao + T},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
                   f"volume={amb.get('volume', 1.0)}[bed0]"); idx += 1
         if voices and amb.get("duck", True):
             fc.append("[bed0][key]sidechaincompress=threshold=0.02:ratio=4:attack=40:release=500:makeup=1[bed]")
@@ -115,6 +119,14 @@ def main():
         mix.append("[bed]")
     elif voices:
         fc.append("[key]anullsink")
+    sfx = cfg.get("sfx") or {}
+    if sfx.get("path"):
+        p = res(sfx["path"], root)
+        if not p.is_file(): sys.exit(f"missing {p}")
+        inputs += ["-i", str(p)]
+        fc.append(f"[{idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                  f"volume={sfx.get('gain_db', 0)}dB,apad=whole_dur={T},atrim=0:{T}[sfx]"); idx += 1
+        mix.append("[sfx]")
     af = [f"amix=inputs={len(mix)}:duration=first:normalize=0"]
     if fi > 0: af.append(f"afade=t=in:st=0:d={fi}")
     if fo > 0: af.append(f"afade=t=out:st={T - fo:.4f}:d={fo}")

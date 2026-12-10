@@ -29,7 +29,7 @@ Run a tool with `$ANIME_STUDIO/envs/core/bin/python $ANIME_STUDIO/tools/<tool>.p
 |---|---|
 | `tools/` | scripts and pinned Python requirements |
 | `examples/` | example scene, panel, timeline, phone and HyperFrames configs |
-| `docs/` | full skill references (`docs/<skill-name>.md`) |
+| `docs/` | full skill references (`docs/<skill-name>.md`); `docs/recipes/` holds how-tos a skill reads only when needed |
 | `reference/` | HyperFrames `package.json` and lockfile from the tested install |
 | `envs/`, `models/`, `node22/`, `hf/` | created by `install.sh` (not in git) |
 

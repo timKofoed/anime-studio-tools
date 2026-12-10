@@ -1,0 +1,9 @@
+{ "start": 0, "duration": 12.0, "provider": "elevenlabs",
+  "note": "Neutral example for tools/make_sfx.py (rooftop garden scene). Times on the scene timeline.",
+  "cues": [
+  {"id": "door_open", "t": 0.60, "layer": "foley", "event": "rooftop door swings open", "prompt": "metal rooftop door handle click and creaky hinge swing, outdoor, one-shot", "dur": 1.2, "gain_db": -2, "fade_out": 0.3},
+  {"id": "steps", "t": 1.50, "layer": "foley", "event": "she walks to the planter", "prompt": "light footsteps on gravel rooftop, rubber boots, slow walk, close", "dur": 2.4, "gain_db": -4, "fade_out": 0.4},
+  {"id": "can_down", "t": 4.25, "layer": "hard", "event": "watering can set down on the planter edge", "prompt": "metal watering can set down on a wooden planter edge, hollow clank with water slosh, one-shot", "dur": 0.8, "sync": "peak", "fade_out": 0.2},
+  {"id": "pour", "t": 5.10, "layer": "foley", "event": "water pours onto the soil", "prompt": "water pouring gently from a watering can onto soil and leaves, close", "dur": 2.5, "gain_db": -3, "fade_in": 0.1, "fade_out": 0.5},
+  {"id": "bloom", "t": 8.00, "layer": "design", "event": "the flowers open (stylised)", "prompt": "soft magical shimmer swell with gentle chime sparkle, anime, one-shot", "dur": 1.6, "gain_db": -4, "fade_in": 0.3, "fade_out": 0.6}
+  ] }
