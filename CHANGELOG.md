@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (after v1.3)
+## v1.3.1
 
 - `check_skill_drift.py`: the file comparison now ignores install-pin version strings (`--branch vX.Y`, `refs/tags/vX.Y.tar.gz`, the `anime-studio-tools-X.Y` tarball folder, "Pin the `vX.Y` tag", "at tag `vX.Y`", "check out vX.Y"). A tag cannot contain docs that name itself. Such files get an INFO line. The bundle's pinned tag must still equal the checkout's tag, which is checked separately. New `--self-check` flag.
 
