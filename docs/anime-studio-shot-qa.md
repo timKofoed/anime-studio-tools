@@ -1,5 +1,9 @@
 # Shot and cut QA
 
+**One gate:** `$PY $T/qa_gate.py --config scene.json --video final.mp4 --out work/qa/final` (or `assemble_scene.py --qa`) runs every check below plus sync, viseme and composite checks, the SFX cue sheet and the dialogue stem, and writes `<out>.json` with a flat `look_at` list ({start_frame, end_frame, time_s, check, reason}); exit 0 pass, 1 fail, 2 review. Run it on every section and the final cut; thresholds, scene.json keys and what to do with each flag: `docs/recipes/qa-gate.md`.
+
+Scripts first, then reasoning: every check below prints pass or fail and lists the exact failing frames or shots (most also write a `*.failures.json` or `look_at` list). Read only those; do not step through a whole cut by eye. A new automatic step ships with its checker.
+
 Measure first, then look. A delivery note reports measured numbers, not intentions. Below, `PY=$ANIME_STUDIO/envs/core/bin/python; T=$ANIME_STUDIO/tools`.
 
 ## Look at the clips
@@ -48,7 +52,9 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/pixel_diff.py`
 - `$ANIME_STUDIO/tools/source_match.py`
 - `$ANIME_STUDIO/tools/audio_sync.py`
-- `$ANIME_STUDIO/tools/sync_check.py`
+- `$ANIME_STUDIO/tools/qa_gate.py` (runs every check and merges them into one `look_at` list; recipe qa-gate)
+- `$ANIME_STUDIO/tools/sync_check.py` (lips vs audio per shot; recipe sync-check)
+- `$ANIME_STUDIO/tools/check_path_motion.py`, `check_composite.py` (composited objects; recipe object-compositing)
 - `$ANIME_STUDIO/tools/silence_check.py`
 - `$ANIME_STUDIO/tools/sheet_frames.py`
 - `$ANIME_STUDIO/tools/qa_sheet.sh`

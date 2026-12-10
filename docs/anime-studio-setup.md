@@ -21,17 +21,17 @@ Disk: about 4 GB for the core, plus about 4.5 GB with song analysis. CPU only; 8
 ```bash
 export ANIME_STUDIO=${ANIME_STUDIO:-/workspace/anime-studio}
 if command -v git >/dev/null; then
-  git -c advice.detachedHead=false clone --depth 1 --branch v1.1 https://github.com/timKofoed/anime-studio-tools "$ANIME_STUDIO"
+  git -c advice.detachedHead=false clone --depth 1 --branch v1.2 https://github.com/timKofoed/anime-studio-tools "$ANIME_STUDIO"
 else
-  curl -fsSL https://github.com/timKofoed/anime-studio-tools/archive/refs/tags/v1.1.tar.gz | tar -xz
-  mv anime-studio-tools-1.1 "$ANIME_STUDIO"
+  curl -fsSL https://github.com/timKofoed/anime-studio-tools/archive/refs/tags/v1.2.tar.gz | tar -xz
+  mv anime-studio-tools-1.2 "$ANIME_STUDIO"
 fi
 bash "$ANIME_STUDIO/install.sh"            # core venv + LaMa + ffmpeg fallback
 # bash "$ANIME_STUDIO/install.sh" --song --hf   # add song analysis and HyperFrames when needed
 export PATH="$HOME/bin:$PATH"              # if a static ffmpeg was installed into ~/bin
 ```
 
-Pin the `v1.1` tag. If `$ANIME_STUDIO` already has a clone, `git fetch` and check out `v1.1` instead of cloning again.
+Pin the `v1.2` tag. If `$ANIME_STUDIO` already has a clone, `git fetch` and check out `v1.2` instead of cloning again.
 
 - ffmpeg: the system one is used when it has ffprobe and libx264. Otherwise the installer puts a static GPL-3 build (johnvansickle.com) in `~/bin`. The last resort is the `imageio-ffmpeg` wheel (BSD-2 wrapper around an LGPL/GPL ffmpeg binary), which has no ffprobe. Using ffmpeg as a command-line tool does not put its licence on your videos; do not redistribute the binary.
 - Torch comes from the PyTorch CPU index. Plain PyPI torch on Linux pulls several GB of CUDA libraries.

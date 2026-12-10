@@ -9,3 +9,4 @@ Focused references that a skill reads only when the task needs them. Each main s
 | [sync-check.md](sync-check.md) | checking automatically that lips and audio are in sync, per section and on the final cut |
 | [motion-and-effects.md](motion-and-effects.md) | a shot has a fast or physical action: projectiles, strikes, falls, dashes, impacts, magic (starts with the composite-or-cut decision rule) |
 | [object-compositing.md](object-compositing.md) | an object (arrow, thrown weapon, magic shot) must move along an exact path in a busy shot: scripted path, removal, composite and automatic checks |
+| [qa-gate.md](qa-gate.md) | delivering a section or the final cut: one script runs every checker and lists only the frames that need a look |

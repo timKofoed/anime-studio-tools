@@ -17,10 +17,12 @@ Config (paths relative to the config file unless absolute):
 A shot with "voice" drops its own clip audio (set "clip_audio": true to keep it) and plays the WAV
 "offset" seconds after the shot starts (warp_lipsync.py prints that as audio_offset); a negative offset
 cuts the start of the line (for an excerpt that starts mid-line). ambient "offset" starts the bed that far in.
-Mark a voice-over (speaker not on screen) with "vo": true so sync_check.py skips it. --sync-check runs
-sync_check.py on the finished cut (writes <output>_sync.json/.md) plus <output>_sync.failures.json
-(failing shots, time ranges, reasons, overall); exit 1 fail, 2 review only.
 The sfx stem (tools/make_sfx.py) is laid from 0 s and is not ducked; keep hits out of words when spotting.
+Mark a voice-over (speaker not on screen) with "vo": true so sync_check.py skips it. --sync-check runs sync_check.py on the
+finished cut (writes <output>_sync.json/.md) plus <output>_sync.failures.json (failing shots, time ranges, reasons, overall); exit 1 fail, 2 review only.
+--qa runs qa_gate.py on the finished cut (sync, black/frozen/duplicate frames, pops, loudness, SFX cues, dialogue stem,
+and the "viseme"/"composite" shots; writes <output>_qa.json/.md with a look_at list of the only frames to inspect); exit 1 fail,
+2 review only. It includes the sync check, so --qa makes --sync-check redundant. Use it on every section and on the final cut.
 With "duck", the ambience is sidechain-compressed under the dialogue. The last frame is fully black.
 """
 import argparse, json, subprocess, sys
@@ -51,6 +53,8 @@ def main():
     ap.add_argument("--root", type=Path); ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--report", type=Path)
     ap.add_argument("--sync-check", action="store_true", help="run sync_check.py on the finished cut")
+    ap.add_argument("--qa", action="store_true", help="run qa_gate.py on the finished cut (includes the sync check)")
+    ap.add_argument("--qa-skip", default="", help="comma list of qa_gate checks to skip, e.g. transcript for a quick pass")
     a = ap.parse_args()
     cfg = json.loads(a.config.read_text()); root = (a.root or a.config.resolve().parent).resolve()
     fps = int(cfg.get("fps", 24)); W, H = cfg.get("size", [1280, 720])
@@ -142,6 +146,13 @@ def main():
                     "-c:v", "libx264", "-crf", str(cfg.get("crf", 18)), "-preset", "medium", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-frames:v", str(total), "-t", f"{T:.4f}", str(out)], check=True)
     print(f"wrote {out} ({total} frames); voices at " + ", ".join(f"{o:.2f}s" for _, o in voices))
+    if a.qa:
+        gate = Path(__file__).resolve().parent / "qa_gate.py"
+        cmd = [sys.executable, str(gate), "--config", str(a.config), "--video", str(out), "--out", str(out.with_suffix("")) + "_qa"]
+        if a.qa_skip: cmd += ["--skip", a.qa_skip]
+        rc = subprocess.run(cmd).returncode
+        print(f"qa gate: {['PASS', 'FAIL', 'REVIEW'][rc] if rc < 3 else 'ERROR'}; frames to look at: {out.with_suffix('')}_qa.json (look_at)")
+        return rc
     if a.sync_check and voices:
         chk = Path(__file__).resolve().parent / "sync_check.py"
         rc = subprocess.run([sys.executable, str(chk), "scene", "--config", str(a.config), "--video", str(out),
