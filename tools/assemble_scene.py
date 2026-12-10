@@ -16,7 +16,7 @@ Config (paths relative to the config file unless absolute):
 A shot with "voice" drops its own clip audio (set "clip_audio": true to keep it) and plays the WAV
 "offset" seconds after the shot starts (warp_lipsync.py prints that as audio_offset). Mark a voice-over
 (speaker not on screen) with "vo": true so sync_check.py skips it. --sync-check runs sync_check.py on the
-finished cut (writes <output>_sync.json/.md) and exits 1 if any voiced shot fails.
+finished cut (writes <output>_sync.json/.md) plus <output>_sync.failures.json (failing shots, time ranges, reasons, overall); exit 1 fail, 2 review only.
 With "duck", the ambience is sidechain-compressed under the dialogue. The last frame is fully black.
 """
 import argparse, json, subprocess, sys
@@ -133,7 +133,7 @@ def main():
         chk = Path(__file__).resolve().parent / "sync_check.py"
         rc = subprocess.run([sys.executable, str(chk), "scene", "--config", str(a.config), "--video", str(out),
                              "--out", str(out.with_suffix("")) + "_sync"]).returncode
-        print(f"sync check: {'FAIL (see ' + str(out.with_suffix('')) + '_sync.md)' if rc else 'no failures'}")
+        print(f"sync check: {['PASS', 'FAIL', 'REVIEW'][rc] if rc < 3 else 'ERROR'}; failing shots + time ranges: {out.with_suffix('')}_sync.failures.json")
         return rc
     return 0
 

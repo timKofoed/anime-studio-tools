@@ -12,7 +12,20 @@ $PY $T/sync_check.py scene --config scene.json --out work/sync/sections
 # the finished cut, again, automatically (same as assemble_scene.py --sync-check)
 $PY $T/assemble_scene.py --config scene.json --output final/ep.mp4 --sync-check
 ```
-Exit code 1 = at least one section failed. Mark voice-over shots (speaker off screen) `"vo": true` in scene.json; they report `n/a`.
+Exit code 0 = pass, 1 = at least one fail, 2 = only `review`. Mark voice-over shots (speaker off screen) `"vo": true` in scene.json; they report `n/a`.
+
+## Output: read only the failing list
+Every run writes `<out>.failures.json` (also embedded in `<out>.json`) and prints a last line such as
+`SYNC_CHECK FAIL: S18@91.75-99.17s  -> work/sync/sections.failures.json`. Format:
+```json
+{"overall": "pass|review|fail", "pass": false, "counts": {"approved": 2, "fail": 1},
+ "failures": [{"id": "S18", "verdict": "fail", "reason": "audio is 0.42s (10 frames) before the mouth",
+               "start_s": 91.75, "end_s": 99.167, "start_frame": 2202, "end_frame": 2380,
+               "section_start_s": 91.0, "section_end_s": 100.083,
+               "offset_s": 0.422, "r_peak": 0.78, "r_zero": 0.35, "suggested_offset": 0.74, "debug_jpg": "..."}]}
+```
+`start_s/end_s` and the frames are the speech inside the section, in the checked video's time (clip mode: in the clip). Only the listed shots
+and ranges need attention; `pass: true` means nothing to look at. `--sync-check` on `assemble_scene.py` writes the same file as `<output>_sync.failures.json`.
 
 ## What it measures
 - **Mouth:** anime-face cascade (lbpcascade_animeface, MIT, downloaded by setup) gives a face window; per-frame motion
@@ -30,7 +43,7 @@ Exit code 1 = at least one section failed. Mark voice-over shots (speaker off sc
 |---|---|
 | approved | abs(offset) <= 0.125 s (3 frames) and peak r >= 0.3 |
 | fail | abs(offset) > 0.125 s, r >= 0.3, peak at least 0.1 above r at zero lag, confidence >= 0.3 |
-| review | weak/ambiguous (short line < 1 s, hidden mouth, offset not clearly better than zero). Not approved: look or re-warp |
+| review | weak/ambiguous (short line < 1 s, mouth not reliably located, offset not clearly better than zero). Not approved: look or re-warp |
 | n/a | no speech, or `"vo": true` |
 Tune with `--tol`, `--min-r`. `--debug-dir` saves a frame per section with the chosen mouth box: open it when a result is surprising.
 
@@ -40,7 +53,7 @@ Tune with `--tol`, `--min-r`. `--debug-dir` saves a frame per section with the c
    0.35-0.45 s early; mixing them with loudness spans for the line put the voice ahead of the mouth.
 2. Re-warp, re-check. If two span variants exist (a pause the take has but the clip lacks), try both and keep the
    one the checker approves with rates nearest 1.0.
-3. A residual under ~0.3 s: the report suggests a voice `offset` (`suggested_offset`); move the voice, re-check.
+3. A residual under ~0.3 s: the report suggests a voice `offset` (`suggested_offset` = current offset + measured offset; positive offset = audio too early, so the voice moves later); move the voice, re-check. Make sure offset + line length still fits the shot.
 4. Still failing: pick another take or regenerate the shot.
 
 ## Measured (episode 1, 24 fps)
@@ -55,3 +68,6 @@ Tune with `--tol`, `--min-r`. `--debug-dir` saves a frame per section with the c
 Measures timing, not mouth shapes (vowel visemes need their own check). Needs at least ~1 s of speech. A speaker in
 profile, behind a mask that hides the jaw, or two people talking in one shot can give `review`. Large zooms during a
 line weaken the cell track.
+
+Wide shots with the speaker small or masked (e.g. S29 of episode 1) cannot be measured: the check says `review: mouth not reliably located` instead of guessing.
+A `review` on a very short line (a gasp under 1 s) is the same: confirm by eye on that range only.
