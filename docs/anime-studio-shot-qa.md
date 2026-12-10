@@ -12,6 +12,15 @@ Measure first, then look. A delivery note reports measured numbers, not intentio
 
 For a long cut, make one contact sheet per 9 shots (3 frames each: start, middle, end) and read them all; this caught a costume change in one spell shot.
 
+## Physical actions
+For every shot with a projectile, throw, strike, fall or effect, step through the action frames at full resolution, cropped to the action (`ffmpeg -i shot.mp4 -vf "select='between(n\,A\,B)',crop=W:H:X:Y,tile=3x3" -frames:v 1 act.png`). Fail the shot if:
+- the projectile does not start where it is held (nocked arrow, hand, muzzle, palm) or appears elsewhere first;
+- it moves slowly, floats or drifts instead of leaving within a few frames;
+- it travels the wrong way (backwards, off the aim line, flips screen direction across a cut);
+- something falls without accelerating, hangs in the air, or rises without a cause;
+- there is no anticipation before or follow-through after (string, cloth, hair, recoil), or extra copies of the object appear.
+Fixes: `docs/recipes/motion-and-effects.md`.
+
 ## Measure the cut
 | Check | Command | Pass |
 |---|---|---|
