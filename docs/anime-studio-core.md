@@ -46,6 +46,7 @@ Main path: read the page → split panels → cut-outs + clean plate → anime m
 - Generated characters can drift between shots; model sheets and verbatim character blocks reduce it, they don't remove it.
 - The generator cannot do exact text on screens, exact light timing, very slow steady camera moves, or counted events: those are done in post.
 - Everything local runs on CPU: the lip-sync warp takes about 1 minute per 5 s shot; song analysis about 4–5 minutes per 4-minute song.
+- The box connection can drop between commands. Keep commands short, run long jobs with `nohup`, write files in small pieces, check that a file exists before re-running, and keep a progress file.
 - No sudo needed; if ffmpeg is missing, setup installs a static build into `~/bin` (that build has no `drawtext`; contact sheets then come unlabelled and `sheet_frames.py` is the labelled alternative).
 
 ## Delivery

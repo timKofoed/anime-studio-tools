@@ -6,6 +6,7 @@ GenerateImage and GenerateVideo are built-in Grok Bot tools: nothing to install.
 - `reference_image_paths`: a list of images (model sheets, setting plate, a prop). Cite them in the prompt as `<IMAGE_0>`, `<IMAGE_1>` … in list order.
 - `image_path` (image-to-video, or an edit of one image): it becomes `<IMAGE_0>` and the references then start at `<IMAGE_1>`.
 - Pass a returned still's path straight back as a reference. Some returned paths are not readable from Shell; if you need pixels for post work, use frame 0 of an i2v clip made from the still, or download what the tool gave you.
+- If a call answers "Could not read <path>" for files in your project folder (seen after a box restart, while tool-made images still worked), do not retry in a loop. Make the model sheets and settings from text only (no references; one shared style line), then use the images the tool returned as references for every shot. In a 53-shot episode this kept the characters consistent. Name the exact outfit and "fully covered" in the sheet and repeat it in action prompts; an unconstrained spell shot once changed a costume mid-shot.
 
 ## GenerateVideo
 - `duration` 1–15 s. 4–9 s per shot is the sweet spot for dialogue; generate more than the slot needs and trim.

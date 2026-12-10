@@ -51,12 +51,20 @@ else:
 info = probe(src); nsrc = info["frames"]; src_dur = nsrc / rate
 A = g[0][0] - e[0][0]                    # line offset in the output so the first onsets coincide
 if A < 0:
-    sys.exit("the line's first phrase starts later than the clip's; trim the line (prep_line.py --pre) or pick another take")
+    # the line's speech starts later than the clip's: keep the WAV at offset 0 and slow the clip's
+    # lead-in (source 0..first phrase) over the longer output lead-in instead of failing
+    print(f"note: line speech starts {-A:.2f}s later than the clip's; clip lead-in slowed to rate {g[0][0] / e[0][0]:.2f}", file=sys.stderr)
+    A = 0.0
 ko, ks = [0.0], [0.0]
 for (gs, ge), (es, ee) in zip(g, e):
     ko += [A + es, A + ee]; ks += [gs, ge]
-end = A + e[-1][1] + a.tail
-ko.append(end); ks.append(min(ks[-1] + a.tail, src_dur - 1.0 / a.hi_fps))
+# the tail can only be as long as the source that is left after the last phrase; asking for more would
+# squeeze it into a few source frames (a very fast, wrong-looking rate), so shorten the tail instead
+tail = min(a.tail, max(0.0, src_dur - 1.0 / rate - ks[-1]))
+if tail < a.tail - 0.01:
+    print(f"note: only {tail:.2f}s of source left after the last phrase; tail shortened from {a.tail:.2f}s", file=sys.stderr)
+end = A + e[-1][1] + tail
+if tail > 0.02: ko.append(end); ks.append(ks[-1] + tail)
 nout = int(round(end * a.fps)); t = np.arange(nout) / a.fps
 pos = np.clip(np.interp(t, ko, ks) * rate, 0, nsrc - 1)       # fractional source frame per output frame
 cap = cv2.VideoCapture(src); cur = -1; fa = fb = None          # fa = frame cur-1, fb = frame cur
