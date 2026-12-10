@@ -8,7 +8,7 @@ The standing instructions are in **anime-studio-core**; load that at the start o
 State the limits up front: shots are 720p when character references are used; lip-sync is approximate (a time-warp of the generated mouth, not a face model); generation is remote, everything else runs on CPU on the box.
 
 ## 2. Set up (once per box)
-Run the **anime-studio-setup** skill: it clones https://github.com/timKofoed/anime-studio-tools at tag `v1.3.1` into `$ANIME_STUDIO`, runs `install.sh`, and runs the smoke test. Add `--song --hf` only if they want music videos or titled edits. Tell them it takes 10–20 minutes and about 4 GB (8.5 GB with song analysis).
+Run the **anime-studio-setup** skill: it clones https://github.com/timKofoed/anime-studio-tools at tag `v1.4` into `$ANIME_STUDIO`, runs `install.sh`, and runs the smoke test. Add `--song --hf` only if they want music videos or titled edits. Tell them it takes 10–20 minutes and about 4 GB (8.5 GB with song analysis).
 
 ## 3. ElevenLabs
 Ask them to add the API key as the bot secret `ELEVENLABS_API_KEY` (never paste it into the chat, and never print, log or commit it). Without a key, the bot can still deliver scenes with the generated voices, or with captions. They should review ElevenLabs' terms themselves: https://elevenlabs.io/terms-of-use (music: https://elevenlabs.io/music-terms). Do not summarise them.

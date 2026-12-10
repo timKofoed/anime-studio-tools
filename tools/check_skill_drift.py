@@ -147,6 +147,7 @@ PIN_PATTERNS = [
     rb"[Pp]in(?:s|ned)?(?: the)?\s+\*{0,2}`?(" + VER + rb")`?\*{0,2}\s+tag",  # Pin the `v1.3` tag
     rb"tag\s+\*{0,2}`(" + VER + rb")`",                                  # at tag `v1.3`
     rb"check ?out\s+\*{0,2}`?(" + VER + rb")(?![\w.])",                 # check out `v1.3` instead of cloning again
+    rb"TOOLS_TAG=(" + VER + rb")(?![\w.])",                              # export TOOLS_TAG=v1.4
 ]
 PIN_RES = [re.compile(p) for p in PIN_PATTERNS]
 
@@ -168,7 +169,10 @@ def pinned_tag(bundle: Path) -> str | None:
     setup = bundle / "skills" / "anime-studio-setup" / "SKILL.md"
     if not setup.is_file():
         return None
-    m = re.search(r"--branch\s+(v\d+\.\d+(?:\.\d+)?)", setup.read_text(encoding="utf-8"))
+    t = setup.read_text(encoding="utf-8")
+    m = re.search(r"--branch\s+(v\d+\.\d+(?:\.\d+)?)", t)          # older docs: literal tag
+    if not m:   # newer docs set the pin once: export TOOLS_TAG=v1.4 (clone, tarball URL and folder use $TOOLS_TAG)
+        m = re.search(r"^\s*(?:export\s+)?TOOLS_TAG=(v\d+\.\d+(?:\.\d+)?)\b", t, re.M)
     return m.group(1) if m else None
 
 

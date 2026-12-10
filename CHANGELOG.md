@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.4
 
 Automation: one `shotlist.json` drives the whole scripted pipeline; checkers flag exact frames; mechanical QA fixes are applied automatically. Synced from the Comic to Anime Studio bundle.
 
@@ -21,6 +21,8 @@ Automation: one `shotlist.json` drives the whole scripted pipeline; checkers fla
 - `make_sfx.py`: cues anchored to `shot` + `frame` (`--scene`), `stem --duck-db` ducks the stem under dialogue; `duration` may come from the scene.
 - `smoke_test.sh`: offline self-checks for the new tools (synthetic clips, plates, refs, cue anchors and ducking, auto-fix, delivery note).
 - Docs: new recipe `automation.md`; `qa-gate`, `sfx-foley`, `lipsync-visemes` updated; example `examples/shotlist_example.json`.
+
+- Install pin: the docs pin `v1.4`. The install snippet now sets the tag once (`export TOOLS_TAG=v1.4`) and uses it for the clone, the tarball URL and the unpacked folder (`mv "anime-studio-tools-${TOOLS_TAG#v}"`), which fixes the stale `mv anime-studio-tools-1.2` line in the curl fallback. `check_skill_drift.py` reads the pin from `TOOLS_TAG=vX.Y` as well as from `--branch vX.Y`.
 
 ## v1.3.1
 
