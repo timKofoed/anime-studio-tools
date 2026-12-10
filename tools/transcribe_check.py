@@ -89,14 +89,22 @@ def transcribe(audio, model_name: str, language: str):
         ) from exc
 
     model = WhisperModel(model_name, device="cpu", compute_type="int8")
-    segments, _info = model.transcribe(audio, language=language)
+    segments, _info = model.transcribe(audio, language=language, word_timestamps=True)
     return [
-        {"start": float(seg.start), "end": float(seg.end), "text": seg.text.strip()}
+        {"start": float(seg.start), "end": float(seg.end), "text": seg.text.strip(),
+         "words": [{"start": float(w.start), "end": float(w.end), "text": w.word.strip()}
+                   for w in (seg.words or [])]}
         for seg in segments
     ]
 
 
 def heard_in_window(segments: list[dict[str, Any]], start: float, end: float) -> str:
+    # Whisper segments can span several shots, so assign single words by their midpoint
+    # when word timestamps exist (avoids false MISS/PARTIAL for lines near a cut).
+    if any(seg.get("words") for seg in segments):
+        words = [w["text"] for seg in segments for w in seg.get("words", [])
+                 if start - 0.3 <= (w["start"] + w["end"]) / 2 <= end + 0.3]
+        return " ".join(words).strip()
     parts: list[str] = []
     for seg in segments:
         if seg["end"] < start - 0.25 or seg["start"] > end + 0.25:

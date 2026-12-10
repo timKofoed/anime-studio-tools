@@ -10,6 +10,8 @@ Measure first, then look. A delivery note reports measured numbers, not intentio
 - Use a new filename for every re-render: re-reading the same image path can show a cached image.
 - Then step through the used range at full resolution, the first and last ~24 frames hardest (anime-studio-generated-footage checklist).
 
+For a long cut, make one contact sheet per 9 shots (3 frames each: start, middle, end) and read them all; this caught a costume change in one spell shot.
+
 ## Measure the cut
 | Check | Command | Pass |
 |---|---|---|
