@@ -17,7 +17,12 @@ Checks (name: what, default thresholds; all overridable in scene.json "qa", see 
   loudness      integrated LUFS (review outside -18..-12, fail outside -24..-9), true peak (review > -1.0, fail > -0.3 dBTP), clipped samples
   silent_gaps   mix silent for >= 0.4 s (review; fail inside a dialogue window); dialogue present in the mix where a voice WAV is placed
   sfx           every cue of sfx.cues (cue sheet): present at its time (+-0.10 s), not clipped, peak not under -30 dBFS, and in the final mix
-  transcript    transcribe_check on the dialogue stem (voices rebuilt from scene.json), never on the mix: HIT >= 0.7, review >= 0.5, else fail
+                (cues anchored to "shot" + "frame" are placed through the scene's shot table)
+  sfx_picture   every "hard" cue (contact sound) has a motion event in the picture (onset, peak, impact, cut, flash; see
+                spot_sfx.py) within +-3 frames (review otherwise; "picture": false on a cue = off-screen sound, skipped)
+  transcript    transcribe_check on the dialogue stem (voices rebuilt from scene.json), never on the mix: HIT >= 0.7, review >= 0.5, else fail;
+                a missed line is asked again on its own stretch, and a short line (<= 2 words or < 1.2 s) once more on its stretch of
+                the stem with 0.6 s either side and 0.5 s of silence in front (Whisper drops short lines at the start of a window)
   sync          sync_check.py scene (its failures.json): fail / review per shot
   viseme        viseme_lipsync.py check for shots with "viseme": {...}
   composite     check_path_motion.py + check_composite.py for shots with "composite": {...}
@@ -36,7 +41,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 SR = 48000
 CHECKS = ["length", "black", "frozen", "duplicates", "picture_pops", "audio_pops", "loudness", "silent_gaps",
-          "sfx", "transcript", "sync", "viseme", "composite"]
+          "sfx", "sfx_picture", "transcript", "sync", "viseme", "composite"]
 DEFAULTS = {
     "av_review_s": 0.05, "av_fail_s": 0.10,
     "black_luma": 20.0, "black_p99": 40.0,
@@ -49,7 +54,7 @@ DEFAULTS = {
     "silence_db": -70.0, "silence_min_s": 0.4,
     "voice_in_mix_db": 9.0,
     "sfx_tol_s": 0.10, "sfx_quiet_dbfs": -30.0, "sfx_clip_dbfs": -0.3, "sfx_missing_dbfs": -50.0, "sfx_mix_db": 6.0,
-    "tr_hit": 0.7, "tr_review": 0.5, "whisper_model": "small",
+    "tr_hit": 0.7, "tr_review": 0.5, "whisper_model": "small", "sfx_pic_tol": 3,
 }
 
 # ---------------------------------------------------------------- helpers
@@ -373,7 +378,7 @@ def check_sfx(g, mix, cfg, root):
     cp = rp(root, cues_path)
     if not os.path.isfile(cp): return g.add("sfx", "fail", f"cue sheet missing: {cues_path}", [item(0, 0, f"cue sheet missing: {cues_path}", "fail")])
     sheet = json.load(open(cp)); t_start = float(sheet.get("start", 0))   # cue "t" is on the episode timeline; make_sfx.py's stem starts at "start"
-    cues = [{**c, "t": float(c["t"]) - t_start} for c in sheet.get("cues", [])]; fps = g.fps; dur = len(mix) / SR
+    cues = cut_cues(g, sheet); fps = g.fps; dur = len(mix) / SR
     if not sf.get("path"):
         items.append(item(0, 0, "sfx.cues is set but sfx.path (the stem) is not: the cues never reach the mix", "fail"))
         return g.add("sfx", "fail", "no sfx stem in the scene", items)
@@ -418,6 +423,34 @@ def check_sfx(g, mix, cfg, root):
     g.add("sfx", status_of(items), f"{len(cues)} cue(s) checked, {len({i['reason'].split(':')[0] for i in items})} with problems" if items else f"{len(cues)} cue(s): present at their time, none clipped or near-silent", items,
           metrics={"cues": rows}, thresholds={k: T[k] for k in ("sfx_tol_s", "sfx_quiet_dbfs", "sfx_clip_dbfs", "sfx_missing_dbfs", "sfx_mix_db")})
 
+def cut_cues(g, sheet):
+    """Cues on the cut's timeline (seconds from frame 0): anchored cues via shot + frame, else t - sheet start."""
+    t_start = float(sheet.get("start", 0)); f0 = {s["id"]: s["f0"] for s in g.shots}; out = []
+    for c in sheet.get("cues", []):
+        if c.get("shot") is not None and c.get("frame") is not None and c["shot"] in f0: out.append({**c, "t": (f0[c["shot"]] + int(c["frame"])) / g.fps})
+        elif "t" in c: out.append({**c, "t": float(c["t"]) - t_start})
+    return out
+
+def check_sfx_picture(g, video, cfg, root):
+    sf = cfg.get("sfx") or {}
+    if not sf.get("cues") or not os.path.isfile(rp(root, sf["cues"])): return g.add("sfx_picture", "pass", "no cue sheet (nothing to check)", [], skipped=True)
+    cues = [c for c in cut_cues(g, json.load(open(rp(root, sf["cues"])))) if c.get("layer", "hard") == "hard" and c.get("picture", True)]
+    if not cues: return g.add("sfx_picture", "pass", "no hard (contact) cues to check", [], skipped=True)
+    sys.path[:0] = [HERE, os.path.normpath(os.path.join(HERE, "..", "..", "anime-studio-comic-page-to-anime-scene", "scripts"))]; import spot_sfx as sp
+    m, L = sp.motion(sp.gray_frames(video)); ev = []
+    for s in g.shots:
+        ev += [s["f0"] + e["frame"] for e in sp.events(m, L, s["f0"], min(s["f1"], len(m)), 99)]
+        ev.append(s["f0"])   # a hit on the cut itself is in sync with the picture
+    tol = int(g.thr["sfx_pic_tol"]); items = []; rows = []
+    for c in cues:
+        f = int(round(c["t"] * g.fps)); near = min(ev, key=lambda e: abs(e - f)) if ev else None; off = None if near is None else near - f
+        rows.append({"id": c.get("id"), "frame": f, "nearest_event": near, "off_frames": off})
+        if off is None or abs(off) > tol:
+            items.append(item(max(0, f - tol), f + tol, f"cue {c.get('id')}: no motion event within {tol} frames of frame {f}" + (f" (nearest {off:+d})" if off is not None else "")
+                              + "; check the contact frame, or mark the cue \"picture\": false if the sound is off-screen", "review"))
+    g.add("sfx_picture", status_of(items), f"{len(cues) - len(items)}/{len(cues)} hard cue(s) on a motion event (+-{tol} frames)", items, metrics={"cues": rows},
+          thresholds={"sfx_pic_tol": tol})
+
 def check_transcript(g, cfg, stem, pl):
     T = g.thr; sys.path.insert(0, HERE); import transcribe_check as tc
     exp = [p for p in pl if "x" in p and p.get("line")]
@@ -434,8 +467,13 @@ def check_transcript(g, cfg, stem, pl):
             seg2 = tc.transcribe(audio[i0:i1], T["whisper_model"], cfg.get("language", "en")); retried = True
             h2 = tc.heard_in_window(seg2, p["start_s"] - i0 / 16000, end - i0 / 16000); s2 = tc.coverage(p["line"], h2)
             if s2 > sc: heard, sc = h2, s2
-        short = len(re.findall(r"\w+", p["line"])) <= 2 or p["len_s"] < 1.2
-        rows.append({"id": p["id"], "coverage": round(sc, 2), "heard": heard, "retried": retried, "short_line": short})
+        short = len(re.findall(r"\w+", p["line"])) <= 2 or p["len_s"] < 1.2; wide = False
+        if sc < T["tr_hit"] and short:   # short lines: the line's stretch of the stem, 0.6 s either side, 0.5 s of silence in front
+            i0, i1 = max(0, int((p["start_s"] - 0.6) * 16000)), int((end + 0.6) * 16000)
+            seg3 = tc.transcribe(np.concatenate([np.zeros(8000, audio.dtype), audio[i0:i1]]), T["whisper_model"], cfg.get("language", "en")); wide = True
+            h3 = " ".join(x["text"] for x in seg3).strip(); s3 = tc.coverage(p["line"], h3)
+            if s3 > sc: heard, sc = h3, s3
+        rows.append({"id": p["id"], "coverage": round(sc, 2), "heard": heard, "retried": retried, "wide_retry": wide, "short_line": short})
         if sc < T["tr_hit"]:
             sev = "review" if (sc >= T["tr_review"] or short) else "fail"
             items.append(item(p["f0"], p["f1"] - 1, f"{p['id']}: dialogue stem heard \"{heard or '(nothing)'}\" ({sc:.0%} of the line)" + (" (very short line: Whisper often misses these)" if short and sc < T["tr_review"] else ""), sev))
@@ -548,7 +586,7 @@ def main():
             if want("frozen"): check_frozen(g, vs, cfg)
             if want("duplicates"): check_duplicates(g, vs, cfg)
             if want("picture_pops"): check_picture_pops(g, vs, cfg)
-        need_a = any(want(n) for n in ("audio_pops", "loudness", "silent_gaps", "sfx"))
+        need_a = any(want(n) for n in ("audio_pops", "loudness", "silent_gaps", "sfx", "sfx_picture"))
         if need_a and pr["a"]:
             x2 = decode_audio(a.video, 2); mono = x2.mean(1); nf = len(vs["mean"]) if vs is not None else total
             stem, pl = build_dialogue_stem(g, cfg, root, len(mono) / SR)
@@ -556,6 +594,7 @@ def main():
             if want("loudness"): check_loudness(g, x2, a.video, nf)
             if want("silent_gaps"): check_silent_gaps(g, mono, stem, pl, cfg)
             if want("sfx"): check_sfx(g, mono, cfg, root)
+            if want("sfx_picture"): check_sfx_picture(g, a.video, cfg, root)
         elif need_a:
             g.add("audio", "fail", "no audio stream", [item(0, 0, "no audio stream", "fail")])
     if want("transcript"):

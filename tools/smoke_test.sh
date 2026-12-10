@@ -99,5 +99,60 @@ assert any(x["check"] == "sfx" and "cue gone" in x["reason"] for x in L), txt
 assert not any(x["check"] == "sfx" and "cue ok" in x["reason"] for x in L), txt
 PYEOF
 run "qa_gate.py flags the black frame, the clipped cue and the missing cue (exit 1)" bash -c "cd '$W/qa' && ! $QG --config bad.json --video bad.mp4 --out bad_qa >/dev/null && '$PYC' assert_bad.py"
+# automation tools (offline, synthetic): shotlist, build_scene, spot_sfx, make_sfx anchors + duck, check_plates,
+# check_refs, qa_autofix, delivery_note, run_episode.sh
+mkdir -p "$W/au"
+"$PYC" - "$W/au" <<'PYEOF' >"$W/au/gen.log" 2>&1
+import sys, json, subprocess, cv2, numpy as np
+D = sys.argv[1]; SR = 48000
+def video(name, n, draw):
+    w = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "320x180", "-r", "24", "-i", "-",
+                          "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "10", f"{D}/{name}.mp4"], stdin=subprocess.PIPE)
+    for i in range(n): w.stdin.write(draw(i).tobytes())
+    w.stdin.close(); w.wait()
+rng = np.random.RandomState(0); bg = cv2.GaussianBlur(rng.randint(60, 200, (180, 320, 3)).astype(np.uint8), (0, 0), 3)
+def square(i):   # still until frame 12, fast move until 24, then still (onset ~12, impact ~24)
+    f = bg.copy(); x = 40 + 12 * min(max(i - 12, 0), 12); f[70:110, x:x + 40] = (30, 40, 220); return f
+video("move", 48, square); video("calm", 48, lambda i: bg.copy())
+t = np.arange(int(1.0 * SR)) / SR; v = (0.3 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+import wave
+for name, x in (("line", v), ):
+    with wave.open(f"{D}/{name}.wav", "wb") as wf:
+        wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(SR); wf.writeframes((x * 32767).astype("<i2").tobytes())
+json.dump({"title": "smoke", "fps": 24, "size": [320, 180], "style": "anime look", "total_frames": 90,
+           "characters": {"A": {"name": "Ana", "look": "girl in a red coat"}}, "settings": {"room": {"look": "small room", "ambience": "hum"}},
+           "ambience": {"hum": {"kind": "night"}}, "lines": {"L1": {"speaker": "A", "text": "[calm] Hello there.", "wav": "line.wav"}},
+           "shots": [{"id": "S1", "kind": "action", "clip": "move.mp4", "characters": ["A"], "setting": "room", "action": "a box slides", "frames": 46},
+                     {"id": "S2", "kind": "vo", "clip": "calm.mp4", "line": "L1", "setting": "room", "voice_offset": 0.3}]},
+          open(f"{D}/shotlist.json", "w"), indent=1)
+# viseme plates: a textured face, closed mouth in the reference; plate A is left unchanged (must be flagged)
+face = cv2.GaussianBlur(np.random.RandomState(2).randint(40, 220, (256, 256, 3)).astype(np.uint8), (0, 0), 4)
+cv2.circle(face, (90, 90), 14, (20, 20, 20), -1); cv2.circle(face, (166, 90), 14, (20, 20, 20), -1)
+def mouth(ax): f = face.copy(); cv2.ellipse(f, (128, 180), ax, 0, 0, 360, (40, 30, 120), -1); return f
+import os; os.makedirs(f"{D}/plates", exist_ok=True); cv2.imwrite(f"{D}/plates/ref_face.png", mouth((40, 3)))
+for k, ax in {"M": (40, 3), "N": (40, 5), "A": (40, 3), "I": (40, 10), "U": (12, 14), "E": (36, 18), "O": (24, 26)}.items():
+    cv2.imwrite(f"{D}/plates/{k}.png", mouth(ax))
+# refs: a sheet and an RGBA cut-out of the same figure, and one of a wrong colour
+sheet = np.full((300, 200, 3), 250, np.uint8); cv2.rectangle(sheet, (60, 40), (140, 260), (40, 40, 200), -1); cv2.circle(sheet, (100, 40), 30, (150, 190, 230), -1)
+cv2.imwrite(f"{D}/sheet.png", sheet)
+cut = np.zeros((300, 200, 4), np.uint8); cut[:, :, :3] = sheet; cut[:, :, 3] = (np.abs(sheet.astype(int) - 250).max(2) > 40) * 255
+cv2.imwrite(f"{D}/cut.png", cut); bad = cut.copy(); bad[:, :, :3] = (200, 160, 30); cv2.imwrite(f"{D}/cut_bad.png", bad)
+PYEOF
+A="$W/au"
+run "shotlist.py validate + prompts" bash -c "cd '$A' && '$PYC' '$T/shotlist.py' validate shotlist.json --out v.json >/dev/null && '$PYC' '$T/shotlist.py' prompts shotlist.json --out p.json && '$PYC' -c \"import json; p=json.load(open('p.json'))['prompts']; assert len(p)==2 and p[0]['prompt'].startswith('anime look'), p\""
+run "shotlist.py validate rejects a bad shotlist" bash -c "cd '$A' && '$PYC' -c \"import json; d=json.load(open('shotlist.json')); d['shots'][1]['line']='L9'; json.dump(d, open('bad_sl.json','w'))\" && ! '$PYC' '$T/shotlist.py' validate bad_sl.json >/dev/null"
+run "build_scene.py (action + vo shot, ambience bed, total_frames)" bash -c "cd '$A' && '$PYC' '$T/build_scene.py' --shotlist shotlist.json --lipsync ls --out scene.json --bed bed.wav >/dev/null && '$PYC' -c \"import json; s=json.load(open('scene.json')); f=[x['frames'] for x in s['shots']]; assert f==[46,44] and s['shots'][1]['voice']['offset']==0.3 and s['ambient'], s\""
+run "spot_sfx.py finds the start and the stop of a moving square" bash -c "cd '$A' && '$PYC' '$T/spot_sfx.py' propose --scene scene.json --video move.mp4 --out prop.json >/dev/null && '$PYC' -c \"import json; c=json.load(open('prop.json'))['cues']; f=[x['frame'] for x in c if x['shot']=='S1']; assert any(abs(x-12)<=2 for x in f) and any(abs(x-24)<=2 for x in f), f\""
+run "make_sfx.py stem: shot+frame anchors and ducking under the voice" bash -c "cd '$A' && printf '{\"cues\": [{\"id\": \"hit\", \"shot\": \"S2\", \"frame\": 12, \"prompt\": \"t\", \"dur\": 0.4}]}' > ac.json && '$PYC' '$T/make_sfx.py' gen --cues ac.json --provider command --cmd 'ffmpeg -v error -y -f lavfi -i sine=f=660:d={seconds} {out}' >/dev/null && '$PYC' '$T/make_sfx.py' stem --cues ac.json --out a0.wav --scene scene.json >/dev/null && '$PYC' '$T/make_sfx.py' stem --cues ac.json --out a6.wav --scene scene.json --duck-db 6 >/dev/null && '$PYC' -c \"
+import sys; sys.path.insert(0, '$T'); import numpy as n, soundfile as sf
+a, r = sf.read('a0.wav'); b, _ = sf.read('a6.wav'); m = n.abs(a).max(1); k = n.nonzero(m > 0.01)[0][0] / r
+assert abs(k - (46 + 12) / 24) < 0.06, k
+i = int(2.6 * r); g = 20 * n.log10(n.abs(b[i:i + 4800]).max() / n.abs(a[i:i + 4800]).max()); assert -7 < g < -5, g\""
+run "check_plates.py lists the unchanged plate A to regenerate" bash -c "cd '$A' && ! '$PYC' '$T/check_plates.py' --plates plates --out plates.json >/dev/null && '$PYC' -c \"import json; r=json.load(open('plates.json')); assert r['regenerate']==['A'], r['regenerate']\""
+run "check_refs.py passes a matching cut-out, fails a wrong one" bash -c "cd '$A' && '$PYC' -c \"import json; d=json.load(open('shotlist.json')); d['characters']['A'].update(sheet='sheet.png', cutout='cut.png'); json.dump(d, open('sl_r1.json','w')); d['characters']['A']['cutout']='cut_bad.png'; json.dump(d, open('sl_r2.json','w'))\" && '$PYC' '$T/check_refs.py' --shotlist sl_r1.json --out r1 >/dev/null && ! '$PYC' '$T/check_refs.py' --shotlist sl_r2.json --out r2 >/dev/null"
+run "qa_autofix.py: cut fade for a click at a cut, frozen tail trimmed" bash -c "cd '$A' && printf '{\"overall\": \"fail\", \"checks\": {\"audio_pops\": {\"status\": \"fail\", \"items\": [{\"start_frame\": 46, \"end_frame\": 46, \"reason\": \"audio click at the cut into S2 (step 0.5, 9x the surrounding)\", \"severity\": \"fail\"}]}, \"frozen\": {\"status\": \"review\", \"items\": [{\"start_frame\": 80, \"end_frame\": 89, \"reason\": \"picture frozen for 10 frames\", \"severity\": \"review\"}]}}}' > fq.json && '$PYC' '$T/qa_autofix.py' --scene scene.json --qa fq.json --out scene_fix.json >/dev/null && '$PYC' -c \"import json; s=json.load(open('scene_fix.json')); assert s['cut_fade_ms']==8 and s['shots'][1]['frames']==36, s\""
+run "assemble_scene.py with cut_fade_ms + declick" bash -c "cd '$A' && '$PYC' -c \"import json; s=json.load(open('scene_fix.json')); s['declick']=[[0.5,0.6]]; json.dump(s, open('scene_fix2.json','w'))\" && '$PYC' '$T/assemble_scene.py' --config scene_fix2.json --output fixed.mp4 >/dev/null && test -s fixed.mp4"
+run "delivery_note.py" bash -c "cd '$W/qa' && '$PYC' '$T/delivery_note.py' --scene good.json --qa good_qa.json --video good.mp4 --out note >/dev/null && grep -q 'Shot map' note.md"
+run "run_episode.sh --list / --help" bash -c "bash '$T/run_episode.sh' --list | grep -q autofix && bash '$T/run_episode.sh' --help | grep -q 'progress'"
 rm -rf "$W"
 [ $fail = 0 ] && echo "ALL PASS" || { echo "SOME FAILED"; exit 1; }

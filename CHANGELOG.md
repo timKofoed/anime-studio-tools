@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+Automation: one `shotlist.json` drives the whole scripted pipeline; checkers flag exact frames; mechanical QA fixes are applied automatically. Synced from the Comic to Anime Studio bundle.
+
+- New tools:
+  - `run_episode.sh`: runs every scripted step from `shotlist.json` (validate, refs, prompts, clip check, TTS, lip-sync, scene, rough cut, SFX spotting/stem, cut + gate, auto-fix, delivery note) with `work/progress.json`, done-stamps, `--from/--only/--force/--list/--dry-run`; stops (exit 3) only where a person is needed.
+  - `shotlist.py`: shotlist schema (`validate`), GenerateVideo prompts with `<IMAGE_n>` reference paths filled from shot fields (`prompts`), line list (`lines`).
+  - `auto_lipsync.py`: per dialogue shot, span candidates → `warp_lipsync` → `sync_check` → offset nudge → best candidate; short lines fall back to the phrase-anchored offset; avoids voice peaks on hard SFX cues.
+  - `build_scene.py`: shotlist + lip-sync results → `scene.json` and a crossfaded ambience bed; checks voice fit and source frames.
+  - `tts_batch.py`: missing lines only: ElevenLabs takes, `prep_line`, Whisper word check; `--dry-run` counts characters.
+  - `spot_sfx.py`: SFX cue proposals from camera-compensated picture motion (onsets, peaks, impacts, cuts, flashes), anchored to shot + frame; `compare` scores proposals against a cue sheet.
+  - `check_shots.py`: each new clip: length, speech, face, costume/palette/reference drift with frame ranges.
+  - `check_plates.py`: viseme plates: missing, pose, jaw redraw, no change, duplicates; lists the plates to regenerate.
+  - `check_refs.py`: reference sheets and cut-outs: alpha, halo, palette match, aspect, undefined characters/settings.
+  - `qa_autofix.py`: applies the gate's mechanical fixes (cut fades, declick ranges, frozen-tail trims, SFX ducking for true peak, small sync nudges) and re-assembles once.
+  - `delivery_note.py`: delivery note from the gate report, scene, shotlist and cost logs.
+- `qa_gate.py`: SFX cues anchored to `shot` + `frame`; new `sfx_picture` check (every hard cue on a picture motion event within ±3 frames); short lines get a wide re-check on their own stretch of the dialogue stem.
+- `assemble_scene.py`: `cut_fade_ms` (fades at every join) and `declick` time ranges.
+- `make_sfx.py`: cues anchored to `shot` + `frame` (`--scene`), `stem --duck-db` ducks the stem under dialogue; `duration` may come from the scene.
+- `smoke_test.sh`: offline self-checks for the new tools (synthetic clips, plates, refs, cue anchors and ducking, auto-fix, delivery note).
+- Docs: new recipe `automation.md`; `qa-gate`, `sfx-foley`, `lipsync-visemes` updated; example `examples/shotlist_example.json`.
+
 ## v1.3.1
 
 - `check_skill_drift.py`: the file comparison now ignores install-pin version strings (`--branch vX.Y`, `refs/tags/vX.Y.tar.gz`, the `anime-studio-tools-X.Y` tarball folder, "Pin the `vX.Y` tag", "at tag `vX.Y`", "check out vX.Y"). A tag cannot contain docs that name itself. Such files get an INFO line. The bundle's pinned tag must still equal the checkout's tag, which is checked separately. New `--self-check` flag.

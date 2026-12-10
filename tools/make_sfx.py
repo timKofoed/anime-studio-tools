@@ -13,6 +13,12 @@ Cue file (times in seconds on the timeline the stem starts at "start"; paths rel
 sync: "onset" puts the first audible sample on t (default), "peak" puts the loudest moment on t,
 a number puts that many seconds into the trimmed sound on t. layer sets the base level (see LEVELS).
 A cue with "file" uses that WAV/MP3 (e.g. a CC0 library sound) instead of generating.
+Anchored cues: {"shot": "S07", "frame": 14, ...} instead of (or as well as) "t": the cue sits on frame 14 of shot S07 as it plays in
+the cut, so a re-timed shot carries its cues along. Needs --scene scene.json (or "scene" in the cue file); "t" is then
+recomputed as start + (shot start frame + frame) / fps. spot_sfx.py writes proposals in this form.
+Ducking: stem --duck-db 6 (or "duck_db" in the cue file) lowers the whole SFX stem by that many dB wherever a voice line
+of --scene plays (30 ms attack, 200 ms release), so a hit under a word cannot push the mix's true peak up and words
+stay clear. The ducked span list goes to the stem's .json report.
 
 Providers (--provider or per cue "provider"):
   elevenlabs  default; ElevenLabs sound effects API, key from env ELEVENLABS_API_KEY (tools/el_api.py)
@@ -132,6 +138,39 @@ def find_take(root, cue):
         if p.is_file(): return p
     return None
 
+def resolve(cfg, root, a):
+    """Fill "t" for cues anchored to shot + frame from the scene config. Returns the scene dict (or None)."""
+    sc = a.scene or (str(root / cfg["scene"]) if cfg.get("scene") else None)
+    anchored = [c for c in cfg["cues"] if c.get("shot") is not None and c.get("frame") is not None]
+    if not sc:
+        if anchored: sys.exit(f"{len(anchored)} cue(s) are anchored to shot+frame: pass --scene scene.json")
+        return None
+    scene = json.loads(Path(sc).read_text()); fps = int(scene.get("fps", 24)); t0 = float(cfg.get("start", 0)); f = 0; start = {}
+    for s in scene["shots"]: start[s["id"]] = f; f += int(s["frames"])
+    for c in anchored:
+        if c["shot"] not in start: sys.exit(f"cue {c['id']}: shot {c['shot']} is not in {sc}")
+        c["t"] = round(t0 + (start[c["shot"]] + int(c["frame"])) / fps, 4)
+    scene["_root"] = str(Path(sc).resolve().parent); scene["_total"] = f
+    return scene
+
+def voice_gain(scene, n, duck_db):
+    """Per-sample gain for the stem (stem sample 0 = scene time 0): duck_db down while a voice line plays."""
+    fps = int(scene.get("fps", 24)); g = np.zeros(n, np.float32); f = 0; spans = []
+    for s in scene["shots"]:
+        v = s.get("voice")
+        if v:
+            w = Path(v["wav"]); w = w if w.is_absolute() else Path(scene["_root"]) / w
+            e, hop = env_db(decode(w)); act = np.where(e > e.max() - 30)[0]
+            if len(act):
+                t0 = f / fps + float(v.get("offset", 0)); a0, b0 = t0 + act[0] * hop, t0 + (act[-1] + 1) * hop
+                i0, i1 = max(0, int(a0 * SR)), min(n, int(b0 * SR)); g[i0:i1] = 1.0; spans.append([round(a0, 3), round(b0, 3), s["id"]])
+        f += int(s["frames"])
+    k = SR // 1000; m = g[: n // k * k].reshape(-1, k).max(1) if n >= k else g[:1]; out = m.copy()   # 1 ms grid
+    for i in range(1, len(m)): out[i] = max(m[i], out[i - 1] - 1.0 / 200)               # 200 ms release
+    for i in range(len(m) - 2, -1, -1): out[i] = max(out[i], out[i + 1] - 1.0 / 30)       # 30 ms attack (look-ahead)
+    full = np.repeat(out, k); full = np.pad(full, (0, max(0, n - len(full))), mode="edge")[:n]
+    return (10 ** (-duck_db * full / 20)).astype(np.float32), spans
+
 def cmd_gen(cfg, root, a):
     logp = root / "takes" / "gen_log.jsonl"; total = 0
     for cue in cfg["cues"]:
@@ -157,7 +196,9 @@ def cmd_gen(cfg, root, a):
     print(f"credits this run (from provider headers): {total}")
 
 def cmd_stem(cfg, root, a):
-    T = float(cfg["duration"]); t0 = float(cfg.get("start", 0))
+    scene = resolve(cfg, root, a)
+    T = float(cfg.get("duration") or (scene["_total"] / int(scene.get("fps", 24)) if scene else 0)); t0 = float(cfg.get("start", 0))
+    if T <= 0: sys.exit("cue sheet needs \"duration\" (or --scene to take it from)")
     stem = np.zeros((int(T * SR) + 1, 2), np.float32); rows = []
     for cue in cfg["cues"]:
         p = find_take(root, cue)
@@ -168,13 +209,20 @@ def cmd_stem(cfg, root, a):
         if b0 > a0: stem[a0:b0] += x[a0 - s:b0 - s]
         rows.append((cue["id"], float(cue["t"]), db(np.abs(x).max())))
         print(f"{cue['id']:<16} t={float(cue['t']):7.2f} peak={rows[-1][2]:6.1f} dBFS sync_in_take={off:.3f}s")
+    duck = float(a.duck_db if a.duck_db is not None else cfg.get("duck_db", 0)); spans = []
+    if duck > 0:
+        if not scene: sys.exit("--duck-db needs --scene (the voice lines to duck under)")
+        gain, spans = voice_gain(scene, len(stem), duck); stem *= gain[:, None]
+        print(f"ducked {duck:.1f} dB under {len(spans)} voice line(s)")
     pk = np.abs(stem).max()
     if pk > 0.9: stem *= 0.89 / pk; print(f"stem peak {db(pk):.1f} dBFS, scaled to -1 dBFS")
     write_wav(a.out, stem)
+    Path(str(a.out) + ".json").write_text(json.dumps({"cues": [{"id": r[0], "t": r[1], "peak_dbfs": round(r[2], 1)} for r in rows],
+                                                       "duck_db": duck, "ducked_spans": spans}, indent=1) + "\n")
     print(f"wrote {a.out} ({T:.3f} s, {len(rows)} cues)")
 
 def cmd_sheet(cfg, root, a):
-    t0 = float(cfg.get("start", 0)); prov = cfg.get("provider", "elevenlabs")
+    resolve(cfg, root, a); t0 = float(cfg.get("start", 0)); prov = cfg.get("provider", "elevenlabs")
     lines = ["| time | event | sound | layer | source |", "|---|---|---|---|---|"]
     for c in sorted(cfg["cues"], key=lambda c: float(c["t"])):
         src = f"file {c['file']}" if c.get("file") else (c.get("provider") or prov)
@@ -189,6 +237,8 @@ def main():
     ap.add_argument("--cmd", help="command template for --provider command")
     ap.add_argument("--only", nargs="*"); ap.add_argument("--force", action="store_true")
     ap.add_argument("--retries", type=int, default=1, help="extra takes when QA fails")
+    ap.add_argument("--scene", help="scene.json: resolves cues anchored to shot+frame and gives the voice lines for --duck-db")
+    ap.add_argument("--duck-db", type=float, help="stem: lower the SFX by this many dB under every voice line (default: cue file duck_db, else 0)")
     a = ap.parse_args()
     cfg = json.loads(a.cues.read_text()); root = a.cues.resolve().parent
     if a.action in ("stem", "sheet") and not a.out: sys.exit("--out is required")

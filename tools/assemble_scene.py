@@ -24,6 +24,9 @@ finished cut (writes <output>_sync.json/.md) plus <output>_sync.failures.json (f
 and the "viseme"/"composite" shots; writes <output>_qa.json/.md with a look_at list of the only frames to inspect); exit 1 fail,
 2 review only. It includes the sync check, so --qa makes --sync-check redundant. Use it on every section and on the final cut.
 With "duck", the ambience is sidechain-compressed under the dialogue. The last frame is fully black.
+"cut_fade_ms": 8 gives every shot's clip audio (and every voice WAV) an 8 ms fade in and out, so no join clicks.
+"declick": [[283.6, 283.75], ...] runs ffmpeg adeclick only inside those time ranges of the final mix (seconds).
+qa_autofix.py sets both from the gate's audio_pops items.
 """
 import argparse, json, subprocess, sys
 from pathlib import Path
@@ -84,10 +87,11 @@ def main():
             sc = f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}"
         fc.append(f"[{k}:v:0]trim=start_frame={i0}:end_frame={i0 + n},setpts=PTS-STARTPTS,"
                   f"{sc},setsar=1,fps={fps},format=yuv420p[v{k}]")
-        keep = s.get("clip_audio", "voice" not in s)
+        keep = s.get("clip_audio", "voice" not in s); cf = float(s.get("cut_fade_ms", cfg.get("cut_fade_ms", 0)) or 0) / 1000
         if keep and has_audio(src):
+            fades = f",afade=t=in:d={cf:.4f},afade=t=out:st={max(0.0, n / fps - cf):.4f}:d={cf:.4f}" if cf > 0 else ""
             fc.append(f"[{k}:a]atrim=start={i0 / fps}:end={(i0 + n) / fps},asetpts=PTS-STARTPTS,aresample=48000,"
-                      f"aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur={n / fps}[c{k}]")
+                      f"aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur={n / fps}{fades}[c{k}]")
         else:
             fc.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{n / fps}[c{k}]")
         cl.append(f"[c{k}]")
@@ -108,6 +112,8 @@ def main():
             if not wav.is_file(): sys.exit(f"missing {wav}")
             inputs += ["-i", str(wav)]; ms = max(0, int(round(off * 1000)))
             cut = f"atrim=start={-off:.4f},asetpts=PTS-STARTPTS," if off < 0 else ""
+            vcf = float(cfg.get("cut_fade_ms", 0) or 0) / 1000
+            if vcf > 0: cut += f"afade=t=in:d={vcf:.4f},areverse,afade=t=in:d={vcf:.4f},areverse,"
             fc.append(f"[{idx}:a]{cut}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
                       f"volume={cfg.get('voice_gain_db', 4)}dB,adelay={ms}|{ms},apad=whole_dur={T}[d{idx}]")
             lab.append(f"[d{idx}]"); idx += 1
@@ -137,6 +143,8 @@ def main():
                   f"volume={sfx.get('gain_db', 0)}dB,apad=whole_dur={T},atrim=0:{T}[sfx]"); idx += 1
         mix.append("[sfx]")
     af = [f"amix=inputs={len(mix)}:duration=first:normalize=0"]
+    dk = [r for r in cfg.get("declick", []) if len(r) == 2]
+    if dk: af.append("adeclick=t=2:enable='" + "+".join(f"between(t,{float(a):.3f},{float(b):.3f})" for a, b in dk) + "'")
     if fi > 0: af.append(f"afade=t=in:st=0:d={fi}")
     if fo > 0: af.append(f"afade=t=out:st={T - fo:.4f}:d={fo}")
     af += [f"alimiter=limit={cfg.get('limit', 0.84)}", f"volume={cfg.get('master_gain_db', -1.5)}dB"]

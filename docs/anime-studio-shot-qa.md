@@ -25,6 +25,14 @@ For every shot with a projectile, throw, strike, fall or effect, step through th
 - there is no anticipation before or follow-through after (string, cloth, hair, recoil), or extra copies of the object appear.
 Fixes: `docs/recipes/motion-and-effects.md`. For a composited object run `check_path_motion.py` and `check_composite.py` (`docs/recipes/object-compositing.md`); they list the failing frames and a `look_at` list, so you only inspect those frames.
 
+## Check every clip as it comes back
+`$PY $T/check_shots.py --shotlist shotlist.json --out work/check_shots` (or `--clips shots/*.mp4 --kind action`): length against the shot, speech in dialogue clips (< 0.3 s fails), a face in dialogue clips, and drift inside the clip (torso skin share rising = costume opening up, palette jump, distance from the character sheet). Outliers are flagged with frame ranges; regenerate a flagged clip rather than cutting around it. Exit 0 / 2 review / 1 fail.
+
+## After the gate
+- `$PY $T/qa_autofix.py --scene scene.json --qa renders/cut_qa.json --out scene_fixed.json --assemble renders/cut_fixed.mp4` applies only mechanical fixes (cut fades for clicks at cuts, `declick` ranges, frozen-tail trims when the voice still fits, SFX ducking or gain for true peak, small sync nudges) and lists the rest in `scene_fixed.json.autofix.json`.
+- `$PY $T/delivery_note.py --scene scene.json --qa renders/cut_qa.json --video renders/cut.mp4 --out renders/cut_delivery --shotlist shotlist.json --credits 'takes/*.jsonl'` writes the delivery note (file facts, loudness, open items with time codes, shot map, lines, cues, credits).
+- The gate's `sfx_picture` check wants a motion event within ±3 frames of every `hard` SFX cue; mark off-screen sounds `"picture": false`.
+
 ## Measure the cut
 | Check | Command | Pass |
 |---|---|---|
@@ -58,3 +66,6 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/silence_check.py`
 - `$ANIME_STUDIO/tools/sheet_frames.py`
 - `$ANIME_STUDIO/tools/qa_sheet.sh`
+- `$ANIME_STUDIO/tools/check_shots.py` (each new clip: length, speech, face, costume/character drift)
+- `$ANIME_STUDIO/tools/qa_autofix.py` (mechanical fixes from a gate report, one re-assembly)
+- `$ANIME_STUDIO/tools/delivery_note.py` (delivery note from the gate report, scene and cost logs)

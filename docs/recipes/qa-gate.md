@@ -34,7 +34,8 @@ Exit code: 0 pass, 1 fail, 2 review only. Last stdout line: `QA_GATE REVIEW: 8 r
 | `loudness` | integrated LUFS, true peak, full-scale samples | outside −18…−12 LUFS or above −1.0 dBTP / outside −24…−9, above −0.3 dBTP or clipped samples |
 | `silent_gaps` | mix silent (below −70 dB) for 0.4 s or more; each placed voice WAV is in the mix (not more than 9 dB below it) | silent gap / silent gap under a line, or a line missing from the mix |
 | `sfx` | every cue of `sfx.cues`: energy onset (or peak, for `"sync": "peak"`) within ±0.10 s of its time, not clipped (≥ −0.3 dBFS), peak not under −30 dBFS, nothing audible, and present in the final mix | none / any |
-| `transcript` | `transcribe_check` on the dialogue stem rebuilt from scene.json (voice WAVs at their offsets), never on the mix: Whisper hallucinates on SFX | coverage 0.5–0.7 / below 0.5 |
+| `sfx_picture` | every `hard` cue (contact sound) has a picture motion event (`spot_sfx.py` onset, peak, impact, cut or flash) within ±3 frames (`sfx_pic_tol`); `"picture": false` on a cue skips it (off-screen sound) | no event / – |
+| `transcript` | `transcribe_check` on the dialogue stem rebuilt from scene.json (voice WAVs at their offsets), never on the mix: Whisper hallucinates on SFX. A missed line is asked again on its own stretch; a short line (≤ 2 words or < 1.2 s) once more on its stretch ±0.6 s with 0.5 s of silence in front (`wide_retry` in the metrics) | coverage 0.5–0.7 / below 0.5 |
 | `sync` | `sync_check.py scene` (its `failures.json`) | its `review` / its `fail` |
 | `viseme` | `viseme_lipsync.py check` for every shot with `"viseme"` | none / failing frames |
 | `composite` | `check_path_motion.py` and `check_composite.py` for every shot with `"composite"` | none / failing frames |
@@ -54,12 +55,28 @@ Exit code: 0 pass, 1 fail, 2 review only. Last stdout line: `QA_GATE REVIEW: 8 r
 ```
 `sfx.cues` is the cue sheet of `make_sfx.py` (the gate fails if it is set without `sfx.path`). `viseme.comp` and `composite.comp` default to the shot's `src`; checker frames map to the cut as shot start + clip frame − the shot's `in`. Shots marked `"flash": true` skip the pop checks (light flashes). A waiver needs a `shot` or `frames` and a note; waived items move to `waived` in the JSON and no longer count.
 
+## Auto-fixes (qa_autofix.py)
+`$PY $T/qa_autofix.py --scene scene.json --qa renders/cut_qa.json --out scene_fixed.json --assemble renders/cut_fixed.mp4`
+applies only fixes the report pins down exactly, re-assembles once and re-runs the gate:
+
+| Flag | Fix |
+|---|---|
+| `audio_pops` click at a cut | `"cut_fade_ms": 8` (8 ms fades on every shot's clip audio and every voice WAV) |
+| `audio_pops` click elsewhere | `"declick": [[t0, t1]]` (ffmpeg `adeclick` only in that range) |
+| `frozen` at the end of a shot | the shot ends 2 frames into the freeze, if its voice still fits (+0.10 s) |
+| `loudness` true peak | SFX stem re-made ducked 6 dB under dialogue (or SFX / master gain lowered by the excess) |
+| `sync` review/fail with a measured offset ≤ 0.25 s | `voice.offset += offset_s` (not for "line too short to measure") |
+
+Everything else is listed in `scene_fixed.json.autofix.json` under `left_for_review` with the reason it was not fixed.
+`delivery_note.py` then writes the delivery note from the (fixed) report.
+
 ## How to act on a flag
 - `sync`, `viseme`, `composite`: follow the recipes `sync-check.md`, `lipsync-visemes.md`, `object-compositing.md`; their JSON files sit next to the gate's output.
 - `sfx`: re-time or re-generate that cue (`sfx-foley.md`), re-make the stem, re-assemble.
 - `picture_pops` stepped motion or a jump inside a source clip: regenerate the clip or cover it with a cut; a splice inside a warp: re-warp that shot.
 - `frozen` at the end of a warped shot: the source ran out; use a longer take or shorten the shot.
-- `audio_pops` at a cut: add a 5–10 ms fade at that join; elsewhere: look at the cue or the bed there.
+- `audio_pops` at a cut: `qa_autofix.py` (or `"cut_fade_ms": 8` in scene.json); elsewhere: look at the cue or the bed there, or a `"declick"` range.
+- `sfx_picture`: step through ±6 frames of the cue (`sheet_frames.py`) and move the cue to the contact frame, or mark it `"picture": false`.
 - `transcript`: the line is not audible in the dialogue stem (wrong WAV, offset or take); fix the voice, not the mix.
 
 ## Limits
