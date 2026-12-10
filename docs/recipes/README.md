@@ -7,4 +7,5 @@ Focused references that a skill reads only when the task needs them. Each main s
 | [lipsync-visemes.md](lipsync-visemes.md) | making mouth shapes per sound (visemes) for spoken lines |
 | [sfx-foley.md](sfx-foley.md) | adding sound effects and foley to a cut |
 | [sync-check.md](sync-check.md) | checking automatically that lips and audio are in sync, per section and on the final cut |
-| [motion-and-effects.md](motion-and-effects.md) | a shot has a fast or physical action: projectiles, strikes, falls, dashes, impacts, magic |
+| [motion-and-effects.md](motion-and-effects.md) | a shot has a fast or physical action: projectiles, strikes, falls, dashes, impacts, magic (starts with the composite-or-cut decision rule) |
+| [object-compositing.md](object-compositing.md) | an object (arrow, thrown weapon, magic shot) must move along an exact path in a busy shot: scripted path, removal, composite and automatic checks |

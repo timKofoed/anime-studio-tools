@@ -19,7 +19,7 @@ For every shot with a projectile, throw, strike, fall or effect, step through th
 - it travels the wrong way (backwards, off the aim line, flips screen direction across a cut);
 - something falls without accelerating, hangs in the air, or rises without a cause;
 - there is no anticipation before or follow-through after (string, cloth, hair, recoil), or extra copies of the object appear.
-Fixes: `docs/recipes/motion-and-effects.md`.
+Fixes: `docs/recipes/motion-and-effects.md`. For a composited object run `check_path_motion.py` and `check_composite.py` (`docs/recipes/object-compositing.md`); they list the failing frames and a `look_at` list, so you only inspect those frames.
 
 ## Measure the cut
 | Check | Command | Pass |

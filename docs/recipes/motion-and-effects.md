@@ -2,6 +2,12 @@
 
 Read this only when a shot has a fast action: a throw, a shot (bow, gun, spell), a strike, a fall, a dash, an impact or a magic effect. It covers how to stage and prompt the action for GenerateVideo, what to check, and how to fix a failed take.
 
+## Decision rule: composite in-scene or cut to the projectile
+- **Default (normal shots): composite in-scene.** Keep the generated shot of the character, erase the model's version of the object, and add the object along a planned path with scripts and automatic checks (object-compositing.md). The model only has to do the body: draw, release, follow-through.
+- **Cut to a follow/tracking shot of the projectile in flight** only when the shot is important or critical and the audience should follow the projectile (the hero's decisive shot, a spell that changes the fight). See "Prompt patterns" below.
+- **Both can combine:** composite the release in-scene, then cut to the tracking flight shot, then to the impact.
+- Regenerating with better wording alone is the last resort for fast objects: in the episode test, 2 of 3 generated arrow clips failed the path check.
+
 ## Why fast actions fail
 The video model animates what it can see, slowly and continuously. A real arrow leaves the bow at tens of metres per second, so in a medium shot it crosses the frame in 1–2 frames at 24 fps. Asked for "he shoots an arrow", the model instead slides an arrow across the frame over a second or more and often detaches it from the wrong place. In the first episode (shot S34, 3:10–3:13) the arrow appeared next to the archer's head about 0.6 s after the draw and drifted slowly right at head height, never on the string-to-bow line. It read as floating, not shot.
 
@@ -39,10 +45,10 @@ Split a fast action into shots instead of asking one clip to show it all, and **
 **Wording that helped:** `instantly`, `within a few frames`, `snaps`, `thin motion-blur streak`, `speed lines parallel to the path`, `follow-through`, `only one <object>`, `never floats, never drifts`, `camera locked`. State the start condition from the image (where the object is attached) and the only allowed path.
 
 ## Fixes, in order
-1. **Regenerate** with the patterns above (start from an approved frame with `image_path`, name the only path, add "never floats").
+1. **Composite the object** along a scripted path (object-compositing.md): the default for anything the model gets wrong in a busy shot.
 2. **Split the shot** (release + flight, wind-up + impact) and cut on the action; use only the good frames of each.
 3. **Trim**: drop the frames where the object drifts; a hard cut on the release is better than visible slow flight.
-4. **Composite** as a last resort: a 2–3 frame streak or flash added in post along the correct line (thin bright line with a faded tail, or a white impact frame). Keep it on the same frames as the action; check that it does not read as a pasted sticker.
+4. **Regenerate** with the patterns above (start from an approved frame with `image_path`, name the only path, add "never floats"), for the body motion rather than the object.
 
 ## Sources
 - Twelve basic principles of animation (anticipation, follow-through, arcs, timing): https://en.wikipedia.org/wiki/Twelve_basic_principles_of_animation

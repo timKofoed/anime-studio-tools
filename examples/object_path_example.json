@@ -1,0 +1,18 @@
+{
+  "_comment": "Neutral example: a thrown hand axe on a gravity arc, spinning, 1280x720 shot. Coordinates in shot pixels (x right, y down). See docs/recipes/object-compositing.md.",
+  "canvas": [1280, 720],
+  "fps": 24,
+  "object": {"sprite": "axe.png", "length_px": 160, "orient": "spin", "spin_deg_per_frame": 40},
+  "path": {"type": "gravity", "start": [260, 420], "velocity": [62, -22], "gravity": 2.4},
+  "timing": {"start_frame": 30, "frames": 14, "ease": "linear", "first_frame_at_start": false},
+  "end_mark": [1066, 337],
+  "blur": {"samples": 8, "shutter": 0.5},
+  "streak": null,
+  "tolerance_px": 30,
+  "remove": {"frames": [30, 44], "polyline": [[230, 400], [300, 440]], "width_px": 60, "method": "lama"},
+  "removal_check": {"object_frame": 29, "frames": [30, 44]},
+  "_alternatives": {
+    "line": {"type": "line", "start": [640, 360], "end": [1500, 330]},
+    "bezier": {"type": "bezier", "points": [[200, 500], [450, 250], [850, 250], [1100, 450]]}
+  }
+}
