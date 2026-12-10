@@ -20,19 +20,19 @@ Disk: about 4 GB for the core, plus about 4.5 GB with song analysis. CPU only; 8
 
 ```bash
 export ANIME_STUDIO=${ANIME_STUDIO:-/workspace/anime-studio}
-export TOOLS_TAG=v1.4       # the pinned tools release: clone, tarball URL and unpacked folder all use it
 if command -v git >/dev/null; then
-  git -c advice.detachedHead=false clone --depth 1 --branch "$TOOLS_TAG" https://github.com/timKofoed/anime-studio-tools "$ANIME_STUDIO"
+  git -c advice.detachedHead=false clone --depth 1 --branch v1.4 https://github.com/timKofoed/anime-studio-tools "$ANIME_STUDIO"
 else
-  curl -fsSL "https://github.com/timKofoed/anime-studio-tools/archive/refs/tags/${TOOLS_TAG}.tar.gz" | tar -xz
-  mv "anime-studio-tools-${TOOLS_TAG#v}" "$ANIME_STUDIO"
+  tmp=$(mktemp -d)          # unpack in an empty temp dir, so anime-studio-tools-* matches only the tarball's folder
+  curl -fsSL https://github.com/timKofoed/anime-studio-tools/archive/refs/tags/v1.4.tar.gz | tar -xz -C "$tmp"
+  mv "$tmp"/anime-studio-tools-* "$ANIME_STUDIO" && rmdir "$tmp"
 fi
 bash "$ANIME_STUDIO/install.sh"            # core venv + LaMa + ffmpeg fallback
 # bash "$ANIME_STUDIO/install.sh" --song --hf   # add song analysis and HyperFrames when needed
 export PATH="$HOME/bin:$PATH"              # if a static ffmpeg was installed into ~/bin
 ```
 
-Pin the `v1.4` tag. If `$ANIME_STUDIO` already has a clone, `git -C "$ANIME_STUDIO" fetch --tags && git -C "$ANIME_STUDIO" checkout "$TOOLS_TAG"` instead of cloning again.
+Pin the `v1.4` tag. If `$ANIME_STUDIO` already has a clone, `git fetch` and check out `v1.4` instead of cloning again.
 
 - ffmpeg: the system one is used when it has ffprobe and libx264. Otherwise the installer puts a static GPL-3 build (johnvansickle.com) in `~/bin`. The last resort is the `imageio-ffmpeg` wheel (BSD-2 wrapper around an LGPL/GPL ffmpeg binary), which has no ffprobe. Using ffmpeg as a command-line tool does not put its licence on your videos; do not redistribute the binary.
 - Off the box (your own Debian/Ubuntu machine or a Mac), install the system parts first: ffmpeg, python3 with venv, git, curl, DejaVu fonts, and Chrome or Chromium for HyperFrames (Mac: `brew install ffmpeg python git` and the google-chrome cask).

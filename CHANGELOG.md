@@ -22,8 +22,7 @@ Automation: one `shotlist.json` drives the whole scripted pipeline; checkers fla
 - `smoke_test.sh`: offline self-checks for the new tools (synthetic clips, plates, refs, cue anchors and ducking, auto-fix, delivery note).
 - Docs: new recipe `automation.md`; `qa-gate`, `sfx-foley`, `lipsync-visemes` updated; example `examples/shotlist_example.json`.
 
-- Install pin: the docs pin `v1.4`. The install snippet now sets the tag once (`export TOOLS_TAG=v1.4`) and uses it for the clone, the tarball URL and the unpacked folder (`mv "anime-studio-tools-${TOOLS_TAG#v}"`), which fixes the stale `mv anime-studio-tools-1.2` line in the curl fallback. `check_skill_drift.py` reads the pin from `TOOLS_TAG=vX.Y` as well as from `--branch vX.Y`.
-
+- Install pin: the docs pin `v1.4` (literal tag in the clone, tarball URL and pin lines). Only the curl fallback's `mv` is version-free: it unpacks into an empty temp dir (`tmp=$(mktemp -d)`, `tar -xz -C "$tmp"`) and moves `"$tmp"/anime-studio-tools-*`, which fixes the stale `mv anime-studio-tools-1.2` line.
 ## v1.3.1
 
 - `check_skill_drift.py`: the file comparison now ignores install-pin version strings (`--branch vX.Y`, `refs/tags/vX.Y.tar.gz`, the `anime-studio-tools-X.Y` tarball folder, "Pin the `vX.Y` tag", "at tag `vX.Y`", "check out vX.Y"). A tag cannot contain docs that name itself. Such files get an INFO line. The bundle's pinned tag must still equal the checkout's tag, which is checked separately. New `--self-check` flag.
