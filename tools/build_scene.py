@@ -70,7 +70,7 @@ def main():
             if kind == "vo": e.update(vo=True, voice={"wav": rel(SL.rp(d, ln["wav"])), "offset": float(s.get("voice_offset", 0.5))})
         if ln:
             e.update(speaker=d["characters"][ln["speaker"]].get("name", ln["speaker"]), line=SL.spoken(ln["text"]))
-        for k in ("hold", "flash", "fit", "viseme", "composite"):
+        for k in ("hold", "flash", "fit", "viseme", "composite", "locomotion", "gaze"):
             if k in s: e[k] = s[k]
         if i == n - 1 and d.get("total_frames"): e["frames"] = int(d["total_frames"]) - used
         if e["frames"] > avail: problems.append(f"{sid}: needs {e['frames']} frames, source has {avail}")

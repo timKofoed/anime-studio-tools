@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Visual QA evals for character locomotion and eye-line gaze contact. Synced from the Comic to Anime Studio bundle.
+
+- New tools:
+  - `check_locomotion.py`: validates foot-ground surface support and planted-foot velocity vs ground optical flow (`run` / `walk`, flagging `AIR_RUNNING` and `FOOT_SLIDE`), and flags cyclic running legs in flight/zero-G (`fly` / `zero_g`, `AIR_RUNNING_IN_FLIGHT`); emits JSON, Markdown, and an annotated 2x3 diagnostic contact sheet (`*_locomotion_sheet.png`).
+  - `check_gaze.py`: composites a temporary diagnostic guideline from each eye base through the pupil across the frame for `mutual`, `target`, and `camera` modes; flags `LOOKING_AT_CHIN`, `LOOKING_AT_HAIR`, and `GAZE_MISS` with vertical offset and angle, and always emits an annotated contact sheet (`*_gaze_sheet.png`).
+- Integration:
+  - `shotlist.py` validates optional per-shot `locomotion` and `gaze` declarations; `build_scene.py` forwards them into `scene.json`.
+  - `check_shots.py` and `qa_gate.py` auto-run `check_locomotion.py` and `check_gaze.py` when declared on a shot.
+  - `smoke_test.sh` adds self-tests for both new checkers.
+
 ## v1.4
 
 Automation: one `shotlist.json` drives the whole scripted pipeline; checkers flag exact frames; mechanical QA fixes are applied automatically. Synced from the Comic to Anime Studio bundle.

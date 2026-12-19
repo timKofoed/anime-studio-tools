@@ -78,6 +78,8 @@ Everything else is listed in `scene_fixed.json.autofix.json` under `left_for_rev
 - `audio_pops` at a cut: `qa_autofix.py` (or `"cut_fade_ms": 8` in scene.json); elsewhere: look at the cue or the bed there, or a `"declick"` range.
 - `sfx_picture`: step through ±6 frames of the cue (`sheet_frames.py`) and move the cue to the contact frame, or mark it `"picture": false`.
 - `transcript`: the line is not audible in the dialogue stem (wrong WAV, offset or take); fix the voice, not the mix.
+- `locomotion`: inspect `*_locomotion_sheet.png` next to the gate output. For `run`/`walk`, regenerate shots where feet run over empty air (`AIR_RUNNING`) or slide against ground flow (`FOOT_SLIDE`). For `fly`/`zero_g`, regenerate with explicit tucked/floating-legs wording when `AIR_RUNNING_IN_FLIGHT` flags pumping legs. Optional per-shot `"locomotion": "run"|"walk"|"fly"|"zero_g"` or `{"mode": "run", "bbox": [x,y,w,h], "ground_y": 0.85}` in `shotlist.json` / `scene.json`.
+- `gaze`: inspect `*_gaze_sheet.png` next to the gate output — it composites a temporary guideline from each eye base through the pupil across the target's eye-band, hair, and chin zones. Regenerate close-ups flagged `LOOKING_AT_CHIN`, `LOOKING_AT_HAIR`, or `GAZE_MISS`. Optional per-shot `"gaze": "mutual"|"camera"` or `{"mode": "target", "target": [x, y], "eyes": "override.json"}` in `shotlist.json` / `scene.json`.
 
 ## Limits
 - Picture checks work on a 320-pixel gray copy: they find jumps, freezes and black frames, not small drawing errors.

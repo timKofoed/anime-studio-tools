@@ -44,6 +44,8 @@ Fixes: `docs/recipes/motion-and-effects.md`. For a composited object run `check_
 | Silences, fades, dead stops | `$PY $T/silence_check.py final.mp4 --noise -35 --min 0.3 --rms-at 250,258,262` | RMS falls into the fade |
 | Spoken lines | `$PY $T/transcribe_check.py final.mp4 --config scene.json` | every line a HIT |
 | Lip sync (runs per section and on the final cut; see `docs/recipes/sync-check.md`) | `$PY $T/sync_check.py scene --config scene.json --video final.mp4 --out work/sync/final` | no `fail`/`review` |
+| Locomotion / foot-ground contact | `$PY $T/check_locomotion.py --video shots/s5.mp4 --mode run|walk|fly|zero_g --out work/qa/s5_loc` | no `AIR_RUNNING`, `FOOT_SLIDE`, or `AIR_RUNNING_IN_FLIGHT`; inspect `*_locomotion_sheet.png` |
+| Eye-line / gaze contact | `$PY $T/check_gaze.py --video shots/s9.mp4 --mode mutual|target|camera --out work/qa/s9_gaze` | guidelines land in eye-band (no `LOOKING_AT_CHIN` / `LOOKING_AT_HAIR`); inspect `*_gaze_sheet.png` |
 | Loudness | `ffmpeg -i final.mp4 -af ebur128=peak=true -f null -` | about −16 to −14 LUFS for online video, true peak ≤ −1 dB |
 
 `segments.json` for source_match: `{"segments": [{"start": 0, "frames": 120, "src": "assets/scene.mp4", "in": 72}], "skip": [[0, 48]]}` (skip ranges where titles or fades cover the picture). Contact sheets do NOT reveal one-frame offsets; source matching does.
@@ -66,6 +68,8 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/silence_check.py`
 - `$ANIME_STUDIO/tools/sheet_frames.py`
 - `$ANIME_STUDIO/tools/qa_sheet.sh`
-- `$ANIME_STUDIO/tools/check_shots.py` (each new clip: length, speech, face, costume/character drift)
+- `$ANIME_STUDIO/tools/check_shots.py` (each new clip: length, speech, face, costume/character drift, plus optional locomotion & gaze)
+- `$ANIME_STUDIO/tools/check_locomotion.py` (foot-ground surface support, foot-slide vs ground optical flow, and air-running legs in flight/zero-G)
+- `$ANIME_STUDIO/tools/check_gaze.py` (eye-base through pupil guidelines for mutual eye contact, target point, or camera gaze)
 - `$ANIME_STUDIO/tools/qa_autofix.py` (mechanical fixes from a gate report, one re-assembly)
 - `$ANIME_STUDIO/tools/delivery_note.py` (delivery note from the gate report, scene and cost logs)

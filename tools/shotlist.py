@@ -30,6 +30,8 @@ Line text may hold ElevenLabs audio tags in [brackets]; prompts and checks use t
 import argparse, json, os, re, sys
 
 KINDS = ("dialogue", "vo", "action")
+LOCOMOTION_MODES = ("run", "walk", "fly", "zero_g")
+GAZE_MODES = ("mutual", "target", "camera")
 
 def load(path):
     d = json.load(open(path)); d["_root"] = os.path.dirname(os.path.abspath(path)); return d
@@ -68,6 +70,18 @@ def validate(d, check_files=True):
         amb = s.get("ambience") or sets.get(s.get("setting"), {}).get("ambience")
         if amb and amb not in (d.get("ambience") or {}): errs.append(f"{sid}: ambience {amb!r} not in ambience")
         if s.get("frames") is not None and int(s["frames"]) <= 0: errs.append(f"{sid}: frames must be > 0")
+        if s.get("locomotion") is not None:
+            loc = s["locomotion"]
+            lmode = loc if isinstance(loc, str) else (loc.get("mode") if isinstance(loc, dict) else None)
+            if lmode not in LOCOMOTION_MODES:
+                errs.append(f"{sid}: locomotion mode {lmode!r} not in {LOCOMOTION_MODES}")
+        if s.get("gaze") is not None:
+            gz = s["gaze"]
+            gmode = gz if isinstance(gz, str) else (gz.get("mode") if isinstance(gz, dict) else None)
+            if gmode not in GAZE_MODES:
+                errs.append(f"{sid}: gaze mode {gmode!r} not in {GAZE_MODES}")
+            elif gmode == "target" and not (isinstance(gz, dict) and gz.get("target")):
+                errs.append(f"{sid}: gaze mode 'target' requires target [x, y]")
     if check_files:
         for k, c in chars.items():
             for f in ("sheet", "cutout"):
