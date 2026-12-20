@@ -149,140 +149,204 @@ def detect_mp_faces(im, mp_mod, face_det, mode):
 
 
 def find_anime_eye(bgr, face_box, facing_hint, skin_mask, prev_eye_norm=None):
-    """Locate the sharp back eye corner and pupil center on an anime/human face.
+    """Locate the sharp outer/back corner of the eye fissure and true iris/pupil center.
 
-    Anchors on the dark horizontal upper-eyelash bar in the upper face band
-    (0.10..0.48 of head height) paired with the underlying iris/sclera, which
-    prevents drift onto nose highlights or nostrils even for dark/crimson eyes.
+    1. Locate the eye opening in the forward upper face (sclera + colored/dark iris + dark lash above + cheek skin below).
+    2. Segment the true iris/pupil blob inside the eye opening (saturation strictly above local cheek skin,
+       with 3x3 morphological close for catchlights, or local dark-core fallback for neutral/dark eyes).
+    3. Segment the bright/cool sclera wedge 8-connected to that iris.
+    4. Anchor 'base' at the sharp outer/back tip of the sclera wedge, stepping outward along the pinching
+       dark eye-fissure corner at the sclera tip's vertical level (never jumping up to eyebrows or out into hair).
     """
     H, W = bgr.shape[:2]
     fx, fy, fw, fh = face_box
-    ey0 = max(0, int(fy + fh * 0.10))
-    ey1 = min(H, int(fy + fh * 0.48))
+    ey0 = max(0, int(fy - fh * 0.06))
+    ey1 = min(H, int(fy + fh * 0.52))
     if facing_hint > 0:
-        ex0 = max(0, int(fx + fw * 0.34))
-        ex1 = min(W, int(fx + fw * 0.94))
+        ex0 = max(0, int(fx + fw * 0.36))
+        ex1 = min(W, int(fx + fw * 0.90))
     elif facing_hint < 0:
-        ex0 = max(0, int(fx + fw * 0.06))
-        ex1 = min(W, int(fx + fw * 0.66))
+        ex0 = max(0, int(fx + fw * 0.10))
+        ex1 = min(W, int(fx + fw * 0.64))
     else:
         ex0 = max(0, int(fx + fw * 0.15))
         ex1 = min(W, int(fx + fw * 0.85))
-    if ey1 - ey0 < 10 or ex1 - ex0 < 12:
+    if ey1 - ey0 < 12 or ex1 - ex0 < 16:
         return None
+
     roi = bgr[ey0:ey1, ex0:ex1]
     rh, rw = roi.shape[:2]
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
     hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV).astype(np.float32)
+    lab = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB).astype(np.float32)
     skin = (skin_mask[ey0:ey1, ex0:ex1] > 0)
-    skin_vals = gray[skin]
-    skin_med = float(np.median(skin_vals)) if skin_vals.size > 20 else float(np.percentile(gray, 60))
+    if skin.sum() < 25:
+        skin_med = float(np.percentile(gray, 55))
+        skin_b = float(np.percentile(lab[:, :, 2], 55))
+        skin_sat = float(np.percentile(hsv[:, :, 1], 50))
+    else:
+        skin_med = float(np.median(gray[skin]))
+        skin_b = float(np.median(lab[:, :, 2][skin]))
+        skin_sat = float(np.median(hsv[:, :, 1][skin]))
 
-    # Eyelash / eye-socket detector: dark horizontal stroke directly above iris/sclera
-    sobel_y = np.abs(cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3))
-    sobel_x = np.abs(cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3))
-    horiz_edge = np.clip(sobel_y - 0.35 * sobel_x, 0, None)
-    dark_stroke = np.clip((skin_med - gray) / max(skin_med, 30.0), 0, 1.0)
-    lash_map = dark_stroke * (0.4 + 0.6 * (horiz_edge / (np.percentile(horiz_edge, 95) + 1e-6)))
-    k_w = max(5, int(rw * 0.16) | 1)
-    lash_smooth = cv2.boxFilter(lash_map, -1, (k_w, 3))
+    k_sk = max(7, int(min(rh, rw) * 0.18) | 1)
+    near_skin = cv2.dilate(skin.astype(np.uint8), np.ones((k_sk, k_sk), np.uint8)) > 0
+    skin_below = np.zeros_like(skin, dtype=np.float32)
+    shift_b = max(3, int(rh * 0.16))
+    skin_box = cv2.boxFilter(skin.astype(np.float32), -1, (max(5, int(rw * 0.12) | 1), max(5, int(rh * 0.16) | 1)))
+    skin_below[:-shift_b, :] = skin_box[shift_b:, :]
 
-    # Eyeball signal just below eyelash: sclera brightness OR iris color saturation
-    sclera_sig = np.clip((gray - (skin_med - 10.0)) / 35.0, 0, 1.5) * (hsv[:, :, 1] < 95).astype(np.float32)
-    iris_sat = np.clip((hsv[:, :, 1] - 45.0) / 110.0, 0, 1.2) * (gray < skin_med + 20).astype(np.float32)
-    eyeball_sig = np.maximum(sclera_sig, iris_sat)
+    sclera_lum = np.clip((gray - (skin_med - 10.0)) / 35.0, 0.0, 1.5)
+    coolness = np.clip((skin_b - lab[:, :, 2] + 3.0) / 14.0, 0.0, 1.5)
+    low_sat = (hsv[:, :, 1] < 85).astype(np.float32)
+    sclera_score = sclera_lum * (0.45 + 0.55 * coolness) * low_sat * near_skin.astype(np.float32)
 
-    shift_y = max(2, int(rh * 0.08))
-    lash_shifted = np.zeros_like(lash_smooth)
-    lash_shifted[shift_y:, :] = lash_smooth[:-shift_y, :]
+    h_ch, s_ch = hsv[:, :, 0], hsv[:, :, 1]
+    non_skin_hue = (h_ch <= 6) | (h_ch >= 24)
+    sat_iris = (
+        np.clip((s_ch - max(45.0, skin_sat + 25.0)) / 80.0, 0.0, 1.5)
+        * non_skin_hue.astype(np.float32)
+        * (gray > 14).astype(np.float32)
+        * (gray < skin_med + 40).astype(np.float32)
+    )
 
-    skin_dil = cv2.dilate(skin.astype(np.uint8), np.ones((max(9, int(rh * 0.25)), max(9, int(rw * 0.20))), np.uint8)) > 0
-    score = (lash_shifted * 1.8 + 0.5) * (eyeball_sig * 1.4 + dark_stroke * 0.6) * skin_dil.astype(np.float32)
+    dark_lash = np.clip((skin_med * 0.68 - gray) / max(skin_med * 0.55, 25.0), 0.0, 1.5)
+    shift_u = max(2, int(rh * 0.10))
+    lash_above = np.zeros_like(dark_lash)
+    lash_s = cv2.boxFilter(dark_lash, -1, (max(5, int(rw * 0.12) | 1), 3))
+    lash_above[shift_u:, :] = lash_s[:-shift_u, :]
+
+    k_eye = (max(7, int(rw * 0.18) | 1), max(5, int(rh * 0.16) | 1))
+    sc_local = cv2.boxFilter(sclera_score, -1, k_eye)
+    ir_local = cv2.boxFilter(np.maximum(sat_iris * 1.4, dark_lash * 0.45), -1, k_eye)
+    heat = (sc_local + 0.15) * (ir_local + 0.25 * sc_local) * (0.25 + 1.2 * lash_above) * (0.2 + 1.0 * skin_below)
 
     yy = np.linspace(0, 1, rh)[:, None]
-    v_prior = np.exp(-((yy - 0.48) / 0.38) ** 2)
-    xx = np.linspace(0, 1, rw)[None, :]
-    if facing_hint > 0:
-        h_prior = 0.55 + 0.45 * xx
-    elif facing_hint < 0:
-        h_prior = 1.0 - 0.45 * xx
-    else:
-        h_prior = 1.0 - 0.25 * np.abs(xx - 0.5)
-    score = score * v_prior * h_prior
+    heat *= np.exp(-((yy - 0.45) / 0.45) ** 2)
 
     if prev_eye_norm is not None:
         px_r = (prev_eye_norm[0] * W - ex0) / max(rw, 1)
         py_r = (prev_eye_norm[1] * H - ey0) / max(rh, 1)
         if -0.1 <= px_r <= 1.1 and -0.1 <= py_r <= 1.1:
-            dist2 = (xx - px_r) ** 2 + (yy - py_r) ** 2
-            score = score * (0.45 + 0.55 * np.exp(-dist2 / (2 * 0.22 ** 2)))
+            xx = np.linspace(0, 1, rw)[None, :]
+            heat *= (0.45 + 0.55 * np.exp(-((xx - px_r) ** 2 + (yy - py_r) ** 2) / (2 * 0.22 ** 2)))
 
-    score_blur = cv2.GaussianBlur(score, (7, 5), 0)
-    peak_val = float(score_blur.max())
+    heat = cv2.GaussianBlur(heat, (7, 5), 0)
+    peak_val = float(heat.max())
     if peak_val < 1e-4:
         return None
-    py_i, px_i = np.unravel_index(int(np.argmax(score_blur)), score_blur.shape)
+    py_i, px_i = np.unravel_index(int(np.argmax(heat)), heat.shape)
 
-    win_w = max(14, int(fw * 0.24))
-    win_h = max(8, int(fh * 0.11))
+    win_w = max(44, int(fw * 0.52))
+    win_h = max(28, int(fh * 0.30))
     wx0, wx1 = max(0, px_i - win_w // 2), min(rw, px_i + win_w // 2)
     wy0, wy1 = max(0, py_i - win_h // 2), min(rh, py_i + win_h // 2)
-    win_g = gray[wy0:wy1, wx0:wx1]
-    win_h_ch = hsv[wy0:wy1, wx0:wx1]
-    if win_g.size < 20:
+    wg = gray[wy0:wy1, wx0:wx1]
+    whsv = hsv[wy0:wy1, wx0:wx1]
+    wlab = lab[wy0:wy1, wx0:wx1]
+    wskin = skin[wy0:wy1, wx0:wx1]
+    wh, ww = wg.shape
+    if wh < 8 or ww < 12:
         return None
 
-    wh, ww = win_g.shape
-    ir_y0 = max(1, int(wh * 0.20))
-    ir_g = win_g[ir_y0:, :]
-    ir_sat = win_h_ch[ir_y0:, :, 1]
-    pupil_score = (255.0 - ir_g) / 255.0 + 0.65 * (ir_sat / 255.0)
-    px_xx = np.linspace(0, 1, ww)[None, :]
-    if facing_hint > 0:
-        pupil_score *= (0.75 + 0.25 * px_xx)
-    elif facing_hint < 0:
-        pupil_score *= (1.0 - 0.25 * px_xx)
-    iy_l, ix_l = np.unravel_index(int(np.argmax(pupil_score)), pupil_score.shape)
-    # 3x3 sub-pixel centroid around peak to avoid +/-1px lever-arm ray jitter
-    sy0, sy1 = max(0, iy_l - 1), min(pupil_score.shape[0], iy_l + 2)
-    sx0, sx1 = max(0, ix_l - 1), min(pupil_score.shape[1], ix_l + 2)
-    patch = np.maximum(pupil_score[sy0:sy1, sx0:sx1], 0.0)
-    psum = float(patch.sum())
-    if psum > 1e-6:
-        py_grid, px_grid = np.mgrid[sy0:sy1, sx0:sx1]
-        sub_y = float((patch * py_grid).sum() / psum)
-        sub_x = float((patch * px_grid).sum() / psum)
-    else:
-        sub_y, sub_x = float(iy_l), float(ix_l)
-    pupil_x = float(ex0 + wx0 + sub_x)
-    pupil_y = float(ey0 + wy0 + ir_y0 + sub_y)
+    cx_p, cy_p = float(px_i - wx0), float(py_i - wy0)
 
-    eye_dark = (win_g < skin_med * 0.78) | (win_h_ch[:, :, 1] > 55)
-    ys_e, xs_e = np.where(eye_dark)
-    if xs_e.size >= 4:
+    # 1. True iris/pupil center: colored iris with saturation strictly above cheek skin
+    ws_ch = whsv[:, :, 1]
+    sat_thr = max(65.0, skin_sat + 38.0)
+    w_iris_col = (ws_ch > sat_thr) & (wg > 18) & (wg < skin_med + 65) & (~wskin | (ws_ch > sat_thr + 25.0))
+    k_cl = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    w_iris_cl = cv2.morphologyEx(w_iris_col.astype(np.uint8), cv2.MORPH_CLOSE, k_cl)
+
+    iris_mask = np.zeros((wh, ww), dtype=np.uint8)
+    iris_found = False
+    if w_iris_cl.sum() >= 5:
+        num_l, lbl, stats, cents = cv2.connectedComponentsWithStats(w_iris_cl, connectivity=8)
+        best_c, best_r = None, -1.0
+        for k in range(1, num_l):
+            area = float(stats[k, cv2.CC_STAT_AREA])
+            bw_k, bh_k = float(stats[k, cv2.CC_STAT_WIDTH]), float(stats[k, cv2.CC_STAT_HEIGHT])
+            if area < 5 or bw_k > ww * 0.45 or bh_k > wh * 0.70:
+                continue
+            dist = math.hypot(cents[k][0] - cx_p, cents[k][1] - cy_p)
+            mean_sat = float(ws_ch[lbl == k].mean())
+            r = (area * (mean_sat / 80.0)) / (1.0 + (dist / max(ww * 0.20, 4.0)) ** 1.6)
+            if r > best_r:
+                best_r, best_c = r, k
+        if best_c is not None:
+            iris_mask = (lbl == best_c).astype(np.uint8)
+            bx_i = stats[best_c, cv2.CC_STAT_LEFT]
+            by_i = stats[best_c, cv2.CC_STAT_TOP]
+            iris_w = float(stats[best_c, cv2.CC_STAT_WIDTH])
+            iris_h = float(stats[best_c, cv2.CC_STAT_HEIGHT])
+            ipx = 0.7 * (bx_i + iris_w * 0.5) + 0.3 * float(cents[best_c][0])
+            ipy = 0.7 * (by_i + iris_h * 0.5) + 0.3 * float(cents[best_c][1])
+            iris_found = True
+
+    if not iris_found:
+        r_s = max(4, int(min(ww, wh) * 0.22))
+        x0s, x1s = max(0, int(cx_p) - r_s), min(ww, int(cx_p) + r_s + 1)
+        y0s, y1s = max(0, int(cy_p) - r_s), min(wh, int(cy_p) + r_s + 1)
+        sub_g = wg[y0s:y1s, x0s:x1s]
+        iy_l, ix_l = np.unravel_index(int(np.argmin(sub_g)), sub_g.shape)
+        ipx, ipy = float(x0s + ix_l), float(y0s + iy_l)
+        iris_h, iris_w = max(6.0, wh * 0.28), max(5.0, ww * 0.16)
+        cv2.circle(iris_mask, (int(round(ipx)), int(round(ipy))), max(2, int(iris_h * 0.4)), 1, -1)
+
+    pupil_x = float(ex0 + wx0 + ipx)
+    pupil_y = float(ey0 + wy0 + ipy)
+
+    # 2. Segment bright/cool sclera wedge 8-connected to the true iris
+    sc_bin = (((wg > skin_med + 6.0) | ((wlab[:, :, 2] < skin_b - 3.0) & (wg > skin_med * 0.70))) & (ws_ch < 80)).astype(np.uint8)
+    y_sc_lo = max(0, int(round(ipy - max(iris_h * 1.15, 8))))
+    y_sc_hi = min(wh, int(round(ipy + max(iris_h * 0.85, 8))))
+    sc_bin[:y_sc_lo, :] = 0
+    sc_bin[y_sc_hi:, :] = 0
+
+    eye_seed = cv2.dilate(iris_mask, np.ones((7, 7), np.uint8))
+    eye_union = np.clip(sc_bin | iris_mask, 0, 1).astype(np.uint8)
+    num_e, lbl_e, stats_e, _ = cv2.connectedComponentsWithStats(eye_union, connectivity=8)
+    eye_open = iris_mask.copy()
+    for k in range(1, num_e):
+        comp = (lbl_e == k)
+        if (comp & (eye_seed > 0)).any():
+            eye_open[comp] = 1
+
+    # 3. Sharp outer/back eye corner: outermost tip of sclera wedge + short pinch along dark fissure corner
+    ys_o, xs_o = np.where(eye_open > 0)
+    step = -1 if facing_hint >= 0 else 1
+    if xs_o.size >= 5:
         if facing_hint >= 0:
-            corner_lx = float(np.percentile(xs_e, 10))
-            near = ys_e[xs_e <= corner_lx + max(2, ww * 0.18)]
+            sc_tip_x = int(np.min(xs_o))
+            near_y = ys_o[xs_o <= sc_tip_x + 3]
         else:
-            corner_lx = float(np.percentile(xs_e, 90))
-            near = ys_e[xs_e >= corner_lx - max(2, ww * 0.18)]
-        corner_ly = float(0.5 * (np.percentile(near, 20) + np.percentile(near, 85))) if near.size else float(ir_y0 + iy_l)
-        corner_x = float(ex0 + wx0 + corner_lx)
-        corner_y = float(ey0 + wy0 + corner_ly)
+            sc_tip_x = int(np.max(xs_o))
+            near_y = ys_o[xs_o >= sc_tip_x - 3]
+        sc_tip_y = float(np.median(near_y)) if near_y.size > 0 else float(ipy)
     else:
-        dx = -max(8.0, fw * 0.08) if facing_hint >= 0 else max(8.0, fw * 0.08)
-        corner_x, corner_y = pupil_x + dx, pupil_y
+        sc_tip_x = int(np.clip(round(ipx + step * max(10.0, iris_w * 1.8)), 0, ww - 1))
+        sc_tip_y = float(ipy)
 
-    min_sep = max(6.0, fw * 0.055)
-    if facing_hint > 0 and (pupil_x - corner_x) < min_sep:
-        corner_x = pupil_x - min_sep
-    elif facing_hint < 0 and (corner_x - pupil_x) < min_sep:
-        corner_x = pupil_x + min_sep
+    lash_thr = min(65.0, skin_med * 0.56)
+    x_cur = sc_tip_x
+    y_cur = float(sc_tip_y)
+    max_ext = max(4, int(round(iris_w * 0.65)))
+    for _ in range(max_ext):
+        nx = x_cur + step
+        if nx < 0 or nx >= ww:
+            break
+        ya = max(0, int(round(y_cur)) - 2)
+        yb = min(wh, int(round(y_cur)) + 3)
+        seg = wg[ya:yb, nx]
+        if float(seg.min()) < lash_thr:
+            dark_idx = np.where(seg < lash_thr)[0]
+            y_cur = float(ya + float(np.mean(dark_idx)))
+            x_cur = nx
+        else:
+            break
 
-    dx_cp = abs(pupil_x - corner_x)
-    max_dy = dx_cp * 0.65
-    if abs(pupil_y - corner_y) > max_dy:
-        corner_y = pupil_y - float(np.sign(pupil_y - corner_y)) * max_dy
+    corner_x = float(ex0 + wx0 + x_cur)
+    corner_y = float(ey0 + wy0 + y_cur)
 
     eb_x0, eb_y0 = ex0 + wx0, ey0 + wy0
     eb_w, eb_h = max(12, wx1 - wx0), max(8, wy1 - wy0)
@@ -292,6 +356,7 @@ def find_anime_eye(bgr, face_box, facing_hint, skin_mask, prev_eye_norm=None):
         "eye_box": [eb_x0, eb_y0, eb_w, eb_h],
         "score": peak_val,
     }
+
 
 def detect_faces(im, mp_mod, face_det, casc, mode, prev_eyes=None):
     """Detect faces: MediaPipe FaceLandmarker first; fallback to anime cascade + skin-blob profile detector."""
@@ -311,7 +376,7 @@ def detect_faces(im, mp_mod, face_det, casc, mode, prev_eyes=None):
     Y, Cr, Cb = ycrcb[:, :, 0], ycrcb[:, :, 1], ycrcb[:, :, 2]
     hsv = cv2.cvtColor(im, cv2.COLOR_BGR2HSV)
     Ss, Vv = hsv[:, :, 1], hsv[:, :, 2]
-    skin = ((Y > 100) & (Vv <= 232) & (Cr >= 133) & (Cr <= 175) & (Cb >= 94) & (Cb <= 138) & (Ss <= 125)).astype(np.uint8) * 255
+    skin = ((Y > 100) & (Vv <= 254) & (Cr >= 133) & (Cr <= 175) & (Cb >= 94) & (Cb <= 138) & (Ss >= 16) & (Ss <= 125)).astype(np.uint8) * 255
     skin = cv2.morphologyEx(skin, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
     skin = cv2.morphologyEx(skin, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
 
@@ -401,7 +466,6 @@ def detect_faces(im, mp_mod, face_det, casc, mode, prev_eyes=None):
 
 
 def evaluate_mutual(chars):
-    """Evaluate back-corner -> pupil sight-lines against target character's eye_box / hair_box / chin_box."""
     if len(chars) < 2:
         return []
     results = []
@@ -411,26 +475,25 @@ def evaluate_mutual(chars):
         dx, dy = px - bx, py - by
         norm = math.hypot(dx, dy) + 1e-6
         ux, uy = dx / norm, dy / norm
-
         tx, ty = dst["eye"]["pupil"]
         fh = max(1.0, float(dst["face"][3]))
         feats = dst["features"]
         eb, hb, cb = feats["eye_box"], feats["hair_box"], feats["chin_box"]
-
         if (tx - bx) * ux <= 0:
-            results.append({"from": src["name"], "to": dst["name"], "verdict": "GAZE_MISS", "hit": None, "offset_px": None, "offset_face": None, "angle_deg": 180.0})
+            results.append({
+                "from": src["name"], "to": dst["name"], "verdict": "GAZE_MISS",
+                "hit": None, "offset_px": None, "offset_face": None, "angle_deg": 180.0,
+            })
             continue
-
         t = (tx - bx) / (ux if abs(ux) > 1e-5 else 1e-5)
-        hit_x, hit_y = bx + t * ux, by + t * uy
+        hit_x = bx + t * ux
+        hit_y = by + t * uy
         offset_px = hit_y - ty
         offset_face = offset_px / fh
-
         ix, iy = tx - bx, ty - by
         cos_a = max(-1.0, min(1.0, (ux * ix + uy * iy) / (math.hypot(ix, iy) + 1e-6)))
         angle_deg = math.degrees(math.acos(cos_a))
-
-        if (eb[1] <= hit_y <= eb[1] + eb[3]) or angle_deg <= 9.0:
+        if eb[1] <= hit_y <= eb[1] + eb[3]:
             verdict = "PASS"
         elif cb[1] <= hit_y <= cb[1] + cb[3]:
             verdict = "LOOKING_AT_CHIN"
@@ -438,17 +501,15 @@ def evaluate_mutual(chars):
             verdict = "LOOKING_AT_HAIR"
         else:
             verdict = "GAZE_MISS"
-
         results.append({
-            "from": src["name"],
-            "to": dst["name"],
-            "verdict": verdict,
-            "hit": [round(float(hit_x), 1), round(float(hit_y), 1)],
-            "offset_px": round(float(offset_px), 1),
-            "offset_face": round(float(offset_face), 3),
-            "angle_deg": round(float(angle_deg), 1),
+            "from": src["name"], "to": dst["name"], "verdict": verdict,
+            "hit": [round(hit_x, 1), round(hit_y, 1)],
+            "offset_px": round(offset_px, 1),
+            "offset_face": round(offset_face, 3),
+            "angle_deg": round(angle_deg, 1),
         })
     return results
+
 
 
 def evaluate_target(chars, target_px, W, H):
