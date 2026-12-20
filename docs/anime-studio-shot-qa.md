@@ -69,7 +69,8 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/sheet_frames.py`
 - `$ANIME_STUDIO/tools/qa_sheet.sh`
 - `$ANIME_STUDIO/tools/check_shots.py` (each new clip: length, speech, face, costume/character drift, plus optional locomotion & gaze)
-- `$ANIME_STUDIO/tools/check_locomotion.py` (foot-ground surface support, foot-slide vs ground optical flow, and air-running legs in flight/zero-G)
-- `$ANIME_STUDIO/tools/check_gaze.py` (eye-base through pupil guidelines for mutual eye contact, target point, or camera gaze)
+- `$ANIME_STUDIO/tools/check_locomotion.py` (MediaPipe Pose Landmarker skeleton tracking + ground-support/optical-flow check; `run`, `walk`, `fly`, `zero_g`) (foot-ground surface support, foot-slide vs ground optical flow, and air-running legs in flight/zero-G)
+- `$ANIME_STUDIO/tools/check_gaze.py` (MediaPipe Face Landmarker + anime eyelash/iris detector; back-eye-corner → pupil sight-lines for `mutual`, `target`, `camera`)
+- `$ANIME_STUDIO/tools/make_gaze_guide.py` (optional separate visual-instruction reference diagram for steering eye-level staging; never use as `image_path`)
 - `$ANIME_STUDIO/tools/qa_autofix.py` (mechanical fixes from a gate report, one re-assembly)
 - `$ANIME_STUDIO/tools/delivery_note.py` (delivery note from the gate report, scene and cost logs)

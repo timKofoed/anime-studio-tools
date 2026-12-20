@@ -72,3 +72,6 @@ To update a git checkout: `git -C "$ANIME_STUDIO" fetch --tags && git -C "$ANIME
 - ffmpeg (LGPL/GPL): https://ffmpeg.org/legal.html · static builds: https://johnvansickle.com/ffmpeg/
 - ElevenLabs: https://elevenlabs.io/docs · terms https://elevenlabs.io/terms-of-use (music: https://elevenlabs.io/music-terms)
 - Tools repo (MIT): https://github.com/timKofoed/anime-studio-tools
+
+## Vision QA models (`$ANIME_STUDIO/models`)
+- `mediapipe==1.5.0` (Apache-2.0, CPU-only, pinned in `requirements-core.txt`) + `pose_landmarker_lite.task` (5.6 MB) and `face_landmarker.task` (3.6 MB), downloaded by `setup_envs.sh` / `install.sh`. Used by `check_locomotion.py` (hip/knee/ankle/foot skeleton tracking) and `check_gaze.py` (frontal face/iris landmarks, with anime eyelash/iris fallback for 3/4 profiles).

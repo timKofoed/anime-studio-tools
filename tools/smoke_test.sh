@@ -8,7 +8,7 @@ ok() { echo "PASS  $1"; }; bad() { echo "FAIL  $1"; fail=1; }
 run() { local name=$1; shift; if "$@" >"$W/log" 2>&1; then ok "$name"; else bad "$name"; tail -5 "$W/log"; fi; }
 run "ffmpeg+ffprobe+libx264" bash -c 'ffprobe -version >/dev/null && [[ "$(ffmpeg -hide_banner -encoders)" == *libx264* ]]'
 run "ffmpeg filters (minterpolate, sidechaincompress, loudnorm, ebur128)" bash -c 'f=$(ffmpeg -hide_banner -filters); [[ "$f" == *" drawtext "* ]] || echo "note: no drawtext (static builds); qa_sheet.sh labels off, use sheet_frames.py"; for x in minterpolate sidechaincompress loudnorm ebur128; do [[ "$f" == *" $x "* ]] || { echo missing $x; exit 1; }; done'
-run "core imports" "$PYC" -c 'import cv2, numpy, scipy, PIL, rembg, torch, librosa, soundfile, faster_whisper, requests'
+run "core imports" "$PYC" -c 'import cv2, numpy, scipy, PIL, rembg, torch, librosa, soundfile, faster_whisper, requests, mediapipe'
 for s in "$T"/*.py; do
   case "$(basename "$s")" in mvlib.py|_vq.py|audiolib.py|el_api.py|extract_tools.py|analyze_song.py|objpath.py) continue;; esac
   "$PYC" "$s" --help >"$W/h" 2>&1 || bad "--help $(basename "$s")"
@@ -202,5 +202,6 @@ json.dump({'characters': [
 ]}, open('eyes_bad.json', 'w'))
 PY
 '$PYC' '$T/check_gaze.py' --video gaze_test.mp4 --mode mutual --eyes eyes_good.json --out gz_g >/dev/null && test -s gz_g_gaze_sheet.png && ! '$PYC' '$T/check_gaze.py' --video gaze_test.mp4 --mode mutual --eyes eyes_bad.json --out gz_b >/dev/null && grep -q looking_at_chin gz_b.json && grep -q looking_at_hair gz_b.json"
+run "make_gaze_guide.py renders a visual gaze-guide diagram" bash -c "cd '$A' && '$PYC' '$T/make_gaze_guide.py' --size 640x360 --left 0.35,0.40 --right 0.65,0.40 --out gaze_guide.png >/dev/null && test -s gaze_guide.png"
 rm -rf "$W"
 [ $fail = 0 ] && echo "ALL PASS" || { echo "SOME FAILED"; exit 1; }

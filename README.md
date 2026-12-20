@@ -17,7 +17,7 @@ bash "$ANIME_STUDIO/install.sh"            # core venv + LaMa + ffmpeg fallback
 bash "$ANIME_STUDIO/tools/smoke_test.sh"   # every line should say PASS
 ```
 
-`install.sh` builds virtualenvs in `$ANIME_STUDIO/envs` and downloads the LaMa weight into `$ANIME_STUDIO/models`. ffmpeg is used from the system if it has ffprobe and libx264; otherwise a static build is placed in `~/bin`, with the `imageio-ffmpeg` wheel as a last resort. First use also downloads model weights into `~/.rembg` and `~/.cache` (BiRefNet, Whisper, and, with `--song`, Demucs).
+`install.sh` builds virtualenvs in `$ANIME_STUDIO/envs` and downloads the LaMa weight (`big-lama.pt`), anime face cascade (`lbpcascade_animeface.xml`), and MediaPipe Pose/Face Landmarker models (`pose_landmarker_lite.task`, `face_landmarker.task`, ~9.2 MB, Apache-2.0) into `$ANIME_STUDIO/models`. ffmpeg is used from the system if it has ffprobe and libx264; otherwise a static build is placed in `~/bin`, with the `imageio-ffmpeg` wheel as a last resort. First use also downloads model weights into `~/.rembg` and `~/.cache` (BiRefNet, Whisper, and, with `--song`, Demucs).
 
 Disk: about 4 GB for the core, plus about 4.5 GB with song analysis. CPU only.
 
@@ -38,4 +38,4 @@ Update an existing clone with `git -C "$ANIME_STUDIO" fetch --tags && git -C "$A
 
 ## Licence
 
-MIT. Upstream licences for rembg, BiRefNet, LaMa, Whisper, Demucs, HyperFrames, GSAP, ffmpeg and others are listed in the comments and requirements files, and should be checked before commercial use. ElevenLabs is a separate service; review its terms if you use it.
+MIT. Upstream licences for rembg, BiRefNet, LaMa, MediaPipe (Apache-2.0), Whisper, Demucs, HyperFrames, GSAP, ffmpeg and others are listed in the comments and requirements files, and should be checked before commercial use. ElevenLabs is a separate service; review its terms if you use it.

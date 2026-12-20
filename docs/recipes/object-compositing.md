@@ -38,7 +38,7 @@ Then run `$PY $T/path_guide.py path.json --plate plate.png --out guide.png --pla
   5. If it passes, composite with `--layer keyed/ --layer-range a:b`, where a:b are the frames of the move; they are retimed onto `timing.frames`.
 
   Episode test (arrow), 3 attempts:
-  - Guide image passed as a reference: the path was right, but the red guide line leaked into the clip (caught by colours_match_sprite).
+  - Guide image passed as a reference: the path was right, but the red guide line leaked into the clip (caught by colours_match_sprite). *(Contrast: in full-scene T2V with character sheets, a separate `make_gaze_guide.py` diagram ref did not leak arrows, though verified-still → I2V still won for locked mutual gaze — see `docs/anime-studio-grok-imagine-usage.md`.)*
   - First and last frames pinned: the green turned grey and the arrow snapped across (caught).
   - Image only: the arrow floated slowly, the original bug (caught by no_hanging).
 
