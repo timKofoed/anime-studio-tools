@@ -25,7 +25,8 @@ Parameters and quirks: anime-studio-grok-imagine-usage. Tools: `extract_last_fra
 ## QA checklist before a clip is used
 Step through every frame of the used range, hardest on the first and last ~24 frames:
 - Stray subjects (animals or people nobody asked for).
-- Physics: hands or objects passing through each other, floating objects.
+- Physics: hands or objects passing through each other, floating objects, feet running on air or sliding against the ground. For flying or zero-G shots, explicitly prompt tucked, trailing, or weightlessly floating legs so the generator does not cycle running legs in mid-air; verify with `check_locomotion.py`.
+- Eye-line and gaze: for tender two-shots requiring mutual eye contact, generate a **clean eye-level starting still**, verify with `check_gaze.py --mode mutual`, then animate via locked-camera I2V (`image_path`) — this outperformed T2V even with a separate `make_gaze_guide.py` diagram reference (see `docs/anime-studio-grok-imagine-usage.md`). Always inspect `*_gaze_sheet.png` before accepting.
 - Location coherence (interior matches exterior).
 - Device orientation (which side of a phone faces the camera).
 - Character drift, text or logos, panel borders, bubbles.

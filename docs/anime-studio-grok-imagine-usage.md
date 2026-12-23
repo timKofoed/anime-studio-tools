@@ -11,6 +11,14 @@ GenerateImage and GenerateVideo are built-in Grok Bot tools: nothing to install.
 - **Preflight:** before generating shots, make one test image with each cut-out reference and confirm by eye that the design was used (hair, eye colour, costume).
 - A generated image comes back as a path under the bot's assets store, which can be passed straight back as a reference. So make each sheet from its cut-out once, save the returned sheet path in the project notes, and reuse those sheet paths for every shot.
 
+## Visual-instruction / Gaze-Guide references (A/B test finding)
+- **Measured A/B test (Dec 2026, two-character mutual eye contact):**
+  - **Test A (`make_gaze_guide.py` separate diagram ref alongside character refs → text-to-video):** Passed a separate eye-level arrow/circle guide image alongside the two character sheets. **Result:** **zero leak** (no arrows, lines, or text appeared in the generated video — unlike drawing a red path line on a flat chroma-key reference plate, which *did* leak in `docs/recipes/object-compositing.md`), and framing improved markedly over unguided T2V (both characters placed at the same eye level; frame 0 hit mutual gaze within 0.8°). However, because T2V still drifts over time, one character's sight-line drifted 14°–18° high mid-clip (`check_gaze.py` **FAIL**, 9/11 samples).
+  - **Test B (clean eye-level starting still → verified with `check_gaze.py` → image-to-video via `image_path`):** Generated a clean mutual-gaze still first, then animated subtle hair/wind/breathing motion with `image_path` and a locked camera. **Result:** **100% clean and held mutual eye contact** across the clip (`check_gaze.py` **PASS**, 0 flagged ranges, 0.2°–8.7°).
+- **Standing rule:**
+  - Passing a **separate** diagram reference alongside character refs in full-scene generation does **not** leak arrows/lines, so it is a viable visual-instruction pattern for steering framing, staging, gaze level, or motion paths (never draw guide lines on a flat chroma-key plate or on the `image_path` starting frame itself — see `docs/recipes/object-compositing.md`).
+  - For **precision mutual eye contact** in tender two-shots, **Test B (verified clean starting still → locked-camera I2V)** is the default winner; optionally pass a separate `make_gaze_guide.py` reference when generating the starting still, never as `image_path`.
+
 ## GenerateVideo
 - `duration` 1–15 s. 4–9 s per shot is the sweet spot for dialogue; generate more than the slot needs and trim.
 - `aspect_ratio` `16:9` for scenes. `resolution` `720p` gives 1280x720; **1080p is not available with `reference_image_paths`**.

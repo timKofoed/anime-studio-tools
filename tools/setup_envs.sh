@@ -27,6 +27,20 @@ if [ ! -s "$M/lbpcascade_animeface.xml" ]; then
     https://raw.githubusercontent.com/nagadomi/lbpcascade_animeface/4433ab1ae1166ea75acfe99eb0f18709dac329a0/lbpcascade_animeface.xml
   mv "$M/lbpcascade_animeface.xml.part" "$M/lbpcascade_animeface.xml"
 fi
+# mediapipe (Apache-2.0) for check_locomotion.py (Pose Landmarker) and check_gaze.py (Face Landmarker)
+if ! "$E/core/bin/python" -c 'import mediapipe' 2>/dev/null; then
+  "$E/core/bin/pip" install -q "$(grep -o '^mediapipe==[0-9.]*' "$T/requirements-core.txt")"
+fi
+if [ ! -s "$M/pose_landmarker_lite.task" ]; then
+  curl -fL --retry 3 -o "$M/pose_landmarker_lite.task.part" \
+    https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task
+  mv "$M/pose_landmarker_lite.task.part" "$M/pose_landmarker_lite.task"
+fi
+if [ ! -s "$M/face_landmarker.task" ]; then
+  curl -fL --retry 3 -o "$M/face_landmarker.task.part" \
+    https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task
+  mv "$M/face_landmarker.task.part" "$M/face_landmarker.task"
+fi
 if [ ! -s "$M/big-lama.pt" ]; then
   curl -fL --retry 3 -o "$M/big-lama.pt.part" \
     https://github.com/enesmsahin/simple-lama-inpainting/releases/download/v0.1.0/big-lama.pt

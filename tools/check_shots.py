@@ -106,7 +106,7 @@ def main():
             refs = {c: SL.rp(d, chars[c]["sheet"]) for c in s.get("characters", []) if chars.get(c, {}).get("sheet")}
             key = (clip, s.get("kind"))
             if key in seen: continue
-            seen.add(key); jobs.append({"id": s["id"], "clip": clip, "kind": s.get("kind", "action"), "need": need, "refs": refs})
+            seen.add(key); jobs.append({"id": s["id"], "clip": clip, "kind": s.get("kind", "action"), "need": need, "refs": refs, "locomotion": s.get("locomotion"), "gaze": s.get("gaze")})
     for c in a.clips or []:
         for p in sorted(glob.glob(c)): jobs.append({"id": os.path.splitext(os.path.basename(p))[0], "clip": p, "kind": a.kind, "need": 0, "refs": {}})
     if not jobs: ap.error("nothing to check")
@@ -142,6 +142,38 @@ def main():
                         ref_h[sheet] = hist(t) if t is not None else None
                 if ref_h[sheet] is not None:
                     m.setdefault("ref", {})[c] = round(float(np.median([cv2.compareHist(ref_h[sheet], r["hist"], cv2.HISTCMP_BHATTACHARYYA) for r in tv])), 3)
+        if j.get("locomotion"):
+            loc = j["locomotion"]
+            lmode = loc if isinstance(loc, str) else loc.get("mode", "run")
+            lout = f"{a.out}_{j['id']}_locomotion"
+            lcmd = [sys.executable, os.path.join(HERE, "check_locomotion.py"), "--video", j["clip"], "--mode", lmode, "--out", lout]
+            if isinstance(loc, dict) and loc.get("bbox"):
+                bb = loc["bbox"]
+                lcmd += ["--bbox", ",".join(map(str, bb)) if isinstance(bb, (list, tuple)) else str(bb)]
+            if isinstance(loc, dict) and loc.get("ground_y") is not None:
+                lcmd += ["--ground-y", str(loc["ground_y"])]
+            subprocess.run(lcmd, capture_output=True, text=True)
+            if os.path.isfile(lout + ".json"):
+                lrep = json.load(open(lout + ".json"))
+                m["locomotion"] = {"mode": lmode, "overall": lrep.get("overall"), "sheet": lrep.get("sheet")}
+                for it in lrep.get("items", []):
+                    items.append({"start_frame": it["start_frame"], "end_frame": it["end_frame"], "check": "locomotion:" + it["check"], "severity": it.get("severity", "review"), "reason": it["reason"]})
+        if j.get("gaze"):
+            gz = j["gaze"]
+            gmode = gz if isinstance(gz, str) else gz.get("mode", "mutual")
+            gout = f"{a.out}_{j['id']}_gaze"
+            gcmd = [sys.executable, os.path.join(HERE, "check_gaze.py"), "--video", j["clip"], "--mode", gmode, "--out", gout]
+            if isinstance(gz, dict) and gz.get("target"):
+                tg = gz["target"]
+                gcmd += ["--target", ",".join(map(str, tg)) if isinstance(tg, (list, tuple)) else str(tg)]
+            if isinstance(gz, dict) and gz.get("eyes"):
+                gcmd += ["--eyes", gz["eyes"]]
+            subprocess.run(gcmd, capture_output=True, text=True)
+            if os.path.isfile(gout + ".json"):
+                grep = json.load(open(gout + ".json"))
+                m["gaze"] = {"mode": gmode, "overall": grep.get("overall"), "sheet": grep.get("sheet")}
+                for it in grep.get("items", []):
+                    items.append({"start_frame": it["start_frame"], "end_frame": it["end_frame"], "check": "gaze:" + it["check"], "severity": it.get("severity", "review"), "reason": it["reason"]})
         res.append({**j, "items": items, "metrics": m})
     # cross-clip outliers: palette drift and reference distance
     def robust_z(vals):

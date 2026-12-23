@@ -26,6 +26,8 @@ Checks (name: what, default thresholds; all overridable in scene.json "qa", see 
   sync          sync_check.py scene (its failures.json): fail / review per shot
   viseme        viseme_lipsync.py check for shots with "viseme": {...}
   composite     check_path_motion.py + check_composite.py for shots with "composite": {...}
+  locomotion    check_locomotion.py for shots with "locomotion": "run"|"walk"|"fly"|"zero_g"|{...}
+  gaze          check_gaze.py for shots with "gaze": "mutual"|"camera"|{"mode":"target","target":[x,y]}
 
 Output: <out>.json (overall pass|review|fail, per-check status/summary/items/thresholds, waived items, flat "look_at" list of
 {start_frame, end_frame, time_s, check, reason, shot}), <out>.md (short summary). Last stdout line:
@@ -41,7 +43,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 SR = 48000
 CHECKS = ["length", "black", "frozen", "duplicates", "picture_pops", "audio_pops", "loudness", "silent_gaps",
-          "sfx", "sfx_picture", "transcript", "sync", "viseme", "composite"]
+          "sfx", "sfx_picture", "transcript", "sync", "viseme", "composite", "locomotion", "gaze"]
 DEFAULTS = {
     "av_review_s": 0.05, "av_fail_s": 0.10,
     "black_luma": 20.0, "black_p99": 40.0,
@@ -556,6 +558,66 @@ def check_composite(g, a, cfg, root):
     if not n: return g.add("composite", "pass", "no shots marked \"composite\"", [], skipped=True)
     g.add("composite", status_of(items), f"{n} composited shot(s): {len(items)} failing range(s)" if items else f"{n} composited shot(s) on their path", items)
 
+def check_locomotion(g, a, cfg, root):
+    items = []; n = 0
+    for s in g.shots:
+        loc = s["cfg"].get("locomotion")
+        if not loc: continue
+        n += 1
+        lmode = loc if isinstance(loc, str) else loc.get("mode", "run")
+        clip = rp(root, s["cfg"]["src"])
+        outp = f"{a.out}_{s['id']}_locomotion"
+        outj = outp + ".json"
+        if not (a.reuse and fresh(outj, clip)):
+            cmd = [sys.executable, os.path.join(HERE, "check_locomotion.py"), "--video", clip, "--mode", lmode, "--out", outp]
+            if isinstance(loc, dict) and loc.get("bbox"):
+                bb = loc["bbox"]
+                cmd += ["--bbox", ",".join(map(str, bb)) if isinstance(bb, (list, tuple)) else str(bb)]
+            if isinstance(loc, dict) and loc.get("ground_y") is not None:
+                cmd += ["--ground-y", str(loc["ground_y"])]
+            r = run(cmd, text=True)
+            if not os.path.isfile(outj):
+                items.append(item(s["f0"], s["f1"] - 1, f"{s['id']}: check_locomotion did not run: {(r.stderr or r.stdout)[-200:]}", "review", shot=s["id"]))
+                continue
+        rep = json.load(open(outj))
+        for it in rep.get("items", []):
+            f0 = max(s["f0"], local_to_cut(s, it["start_frame"]))
+            f1 = min(s["f1"] - 1, local_to_cut(s, it["end_frame"]))
+            if f0 <= f1:
+                items.append(item(f0, f1, f"{s['id']} ({lmode}): {it['reason']}", it.get("severity", "review"), shot=s["id"]))
+    if not n: return g.add("locomotion", "pass", "no shots marked \"locomotion\"", [], skipped=True)
+    g.add("locomotion", status_of(items), f"{n} locomotion shot(s): {len(items)} flagged range(s)" if items else f"{n} locomotion shot(s) grounded", items)
+
+def check_gaze(g, a, cfg, root):
+    items = []; n = 0
+    for s in g.shots:
+        gz = s["cfg"].get("gaze")
+        if not gz: continue
+        n += 1
+        gmode = gz if isinstance(gz, str) else gz.get("mode", "mutual")
+        clip = rp(root, s["cfg"]["src"])
+        outp = f"{a.out}_{s['id']}_gaze"
+        outj = outp + ".json"
+        if not (a.reuse and fresh(outj, clip)):
+            cmd = [sys.executable, os.path.join(HERE, "check_gaze.py"), "--video", clip, "--mode", gmode, "--out", outp]
+            if isinstance(gz, dict) and gz.get("target"):
+                tg = gz["target"]
+                cmd += ["--target", ",".join(map(str, tg)) if isinstance(tg, (list, tuple)) else str(tg)]
+            if isinstance(gz, dict) and gz.get("eyes"):
+                cmd += ["--eyes", rp(root, gz["eyes"])]
+            r = run(cmd, text=True)
+            if not os.path.isfile(outj):
+                items.append(item(s["f0"], s["f1"] - 1, f"{s['id']}: check_gaze did not run: {(r.stderr or r.stdout)[-200:]}", "review", shot=s["id"]))
+                continue
+        rep = json.load(open(outj))
+        for it in rep.get("items", []):
+            f0 = max(s["f0"], local_to_cut(s, it["start_frame"]))
+            f1 = min(s["f1"] - 1, local_to_cut(s, it["end_frame"]))
+            if f0 <= f1:
+                items.append(item(f0, f1, f"{s['id']} ({gmode}): {it['reason']}", it.get("severity", "review"), shot=s["id"]))
+    if not n: return g.add("gaze", "pass", "no shots marked \"gaze\"", [], skipped=True)
+    g.add("gaze", status_of(items), f"{n} gaze shot(s): {len(items)} flagged range(s)" if items else f"{n} gaze shot(s) on eye-line", items)
+
 # ---------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -603,6 +665,8 @@ def main():
     if want("sync") and any(s["cfg"].get("voice") for s in shots): check_sync(g, a, cfg)
     if want("viseme"): check_viseme(g, a, cfg, root)
     if want("composite"): check_composite(g, a, cfg, root)
+    if want("locomotion"): check_locomotion(g, a, cfg, root)
+    if want("gaze"): check_gaze(g, a, cfg, root)
     sts = [c["status"] for c in g.checks.values()]
     overall = "fail" if "fail" in sts else ("review" if "review" in sts else "pass")
     g.look_at.sort(key=lambda r: (r["start_frame"], r["check"]))

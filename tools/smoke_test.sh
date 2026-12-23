@@ -8,7 +8,7 @@ ok() { echo "PASS  $1"; }; bad() { echo "FAIL  $1"; fail=1; }
 run() { local name=$1; shift; if "$@" >"$W/log" 2>&1; then ok "$name"; else bad "$name"; tail -5 "$W/log"; fi; }
 run "ffmpeg+ffprobe+libx264" bash -c 'ffprobe -version >/dev/null && [[ "$(ffmpeg -hide_banner -encoders)" == *libx264* ]]'
 run "ffmpeg filters (minterpolate, sidechaincompress, loudnorm, ebur128)" bash -c 'f=$(ffmpeg -hide_banner -filters); [[ "$f" == *" drawtext "* ]] || echo "note: no drawtext (static builds); qa_sheet.sh labels off, use sheet_frames.py"; for x in minterpolate sidechaincompress loudnorm ebur128; do [[ "$f" == *" $x "* ]] || { echo missing $x; exit 1; }; done'
-run "core imports" "$PYC" -c 'import cv2, numpy, scipy, PIL, rembg, torch, librosa, soundfile, faster_whisper, requests'
+run "core imports" "$PYC" -c 'import cv2, numpy, scipy, PIL, rembg, torch, librosa, soundfile, faster_whisper, requests, mediapipe'
 for s in "$T"/*.py; do
   case "$(basename "$s")" in mvlib.py|_vq.py|audiolib.py|el_api.py|extract_tools.py|analyze_song.py|objpath.py) continue;; esac
   "$PYC" "$s" --help >"$W/h" 2>&1 || bad "--help $(basename "$s")"
@@ -154,5 +154,54 @@ run "qa_autofix.py: cut fade for a click at a cut, frozen tail trimmed" bash -c 
 run "assemble_scene.py with cut_fade_ms + declick" bash -c "cd '$A' && '$PYC' -c \"import json; s=json.load(open('scene_fix.json')); s['declick']=[[0.5,0.6]]; json.dump(s, open('scene_fix2.json','w'))\" && '$PYC' '$T/assemble_scene.py' --config scene_fix2.json --output fixed.mp4 >/dev/null && test -s fixed.mp4"
 run "delivery_note.py" bash -c "cd '$W/qa' && '$PYC' '$T/delivery_note.py' --scene good.json --qa good_qa.json --video good.mp4 --out note >/dev/null && grep -q 'Shot map' note.md"
 run "run_episode.sh --list / --help" bash -c "bash '$T/run_episode.sh' --list | grep -q autofix && bash '$T/run_episode.sh' --help | grep -q 'progress'"
+run "check_locomotion.py passes a grounded runner, fails an air-runner" bash -c "cd '$A' && '$PYC' - <<'PY'
+import cv2, numpy as np
+W, H = 480, 270
+fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+# 1. Grounded runner: continuous horizontal floor + stationary planted feet matching ground speed
+vw1 = cv2.VideoWriter('loc_good.mp4', fourcc, 24, (W, H))
+for f in range(36):
+    im = np.full((H, W, 3), (35, 35, 45), np.uint8)
+    cv2.rectangle(im, (0, 200), (W, H), (90, 90, 95), -1)
+    cv2.line(im, (0, 200), (W, 200), (230, 230, 230), 3)
+    # Character body bobbing slightly, feet planted on y=200 matching stationary ground
+    cx = 240
+    cv2.rectangle(im, (cx - 28, 95), (cx + 28, 200), (40, 90, 180), -1)
+    vw1.write(im)
+vw1.release()
+# 2. Air-runner: no floor at all, pumping legs oscillating rapidly in mid-air
+vw2 = cv2.VideoWriter('loc_air.mp4', fourcc, 24, (W, H))
+for f in range(36):
+    im = np.full((H, W, 3), (30, 35, 50), np.uint8)
+    cx = 240
+    cv2.rectangle(im, (cx - 24, 60), (cx + 24, 130), (40, 90, 180), -1)
+    dx = int(28 * np.sin(f * 0.9))
+    cv2.line(im, (cx - 10, 130), (cx - 10 + dx, 180), (200, 180, 160), 10)
+    cv2.line(im, (cx + 10, 130), (cx + 10 - dx, 180), (200, 180, 160), 10)
+    vw2.write(im)
+vw2.release()
+PY
+'$PYC' '$T/check_locomotion.py' --video loc_good.mp4 --mode run --bbox 0.42,0.34,0.16,0.40 --out loc_g >/dev/null && test -s loc_g_locomotion_sheet.png && ! '$PYC' '$T/check_locomotion.py' --video loc_air.mp4 --mode run --bbox 0.40,0.20,0.20,0.50 --out loc_a >/dev/null && grep -q air_running loc_a.json"
+run "check_gaze.py passes mutual eye contact, fails chin/hair miss" bash -c "cd '$A' && '$PYC' - <<'PY'
+import cv2, json, numpy as np
+W, H = 640, 360
+vw = cv2.VideoWriter('gaze_test.mp4', cv2.VideoWriter_fourcc(*'mp4v'), 24, (W, H))
+for f in range(36):
+    im = np.full((H, W, 3), (30, 25, 40), np.uint8)
+    cv2.rectangle(im, (120, 90), (240, 250), (190, 180, 220), -1)
+    cv2.rectangle(im, (400, 90), (520, 250), (190, 180, 220), -1)
+    vw.write(im)
+vw.release()
+json.dump({'characters': [
+    {'name': 'L', 'face': [120, 90, 120, 160], 'base': [210, 150], 'pupil': [224, 150], 'facing': 1},
+    {'name': 'R', 'face': [400, 90, 120, 160], 'base': [430, 150], 'pupil': [416, 150], 'facing': -1}
+]}, open('eyes_good.json', 'w'))
+json.dump({'characters': [
+    {'name': 'L', 'face': [120, 90, 120, 160], 'base': [210, 150], 'pupil': [224, 156], 'facing': 1},
+    {'name': 'R', 'face': [400, 90, 120, 160], 'base': [430, 150], 'pupil': [416, 144], 'facing': -1}
+]}, open('eyes_bad.json', 'w'))
+PY
+'$PYC' '$T/check_gaze.py' --video gaze_test.mp4 --mode mutual --eyes eyes_good.json --out gz_g >/dev/null && test -s gz_g_gaze_sheet.png && ! '$PYC' '$T/check_gaze.py' --video gaze_test.mp4 --mode mutual --eyes eyes_bad.json --out gz_b >/dev/null && grep -q looking_at_chin gz_b.json && grep -q looking_at_hair gz_b.json"
+run "make_gaze_guide.py renders a visual gaze-guide diagram" bash -c "cd '$A' && '$PYC' '$T/make_gaze_guide.py' --size 640x360 --left 0.35,0.40 --right 0.65,0.40 --out gaze_guide.png >/dev/null && test -s gaze_guide.png"
 rm -rf "$W"
 [ $fail = 0 ] && echo "ALL PASS" || { echo "SOME FAILED"; exit 1; }

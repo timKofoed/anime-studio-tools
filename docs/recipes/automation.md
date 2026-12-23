@@ -72,7 +72,7 @@ Starting from `shotlist.json` and the cue sheet, one `run_episode.sh` call ran a
 
 ## Limits
 - `check_shots.py` drift checks are heuristics (torso skin share under the largest face, palette, sheet distance); they
-  flag outliers with frame ranges, they do not judge the drawing.
+  flag outliers with frame ranges, they do not judge the drawing. Shots may also declare optional `"locomotion"` (`"run"`, `"walk"`, `"fly"`, `"zero_g"`, or `{"mode", "bbox", "ground_y"}`) and `"gaze"` (`"mutual"`, `"camera"`, or `{"mode", "target", "eyes"}`); `check_shots.py` and `qa_gate.py` run `check_locomotion.py` / `check_gaze.py` automatically and emit diagnostic contact sheets.
 - `spot_sfx.py` sees motion, not meaning: off-screen and "story" sounds are missed, and a moving camera on a static
   scene can still produce a proposal.
 - `auto_lipsync.py` cannot measure lines under about 1 s of speech; they stay `review` and use the phrase-anchored offset.
