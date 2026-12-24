@@ -25,13 +25,20 @@ Run a tool with `$ANIME_STUDIO/envs/core/bin/python $ANIME_STUDIO/tools/<tool>.p
 
 Update an existing clone with `git -C "$ANIME_STUDIO" fetch --tags && git -C "$ANIME_STUDIO" checkout <tag>` and re-run `install.sh` (see `docs/anime-studio-setup.md`). `python3 $ANIME_STUDIO/tools/check_skill_drift.py --help` checks the install against the release tags and the skill bundle it is synced from. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
+## Diagnostic Report & Self-Evaluation
+
+For a full line-by-line engineering audit of every script, installer, shared library, requirement pin, and QA checker in this repository (all 78 files — CLI interfaces, dependencies, explicit & hidden assumptions, magic numbers, live `smoke_test.sh` coverage, cross-cutting risk register, and prioritized hardening roadmap), open:
+
+- **Repository file:** [`docs/tools-diagnostic-report.html`](docs/tools-diagnostic-report.html) (single-file, self-contained, offline-ready HTML)
+- **View rendered in browser:** [Open via GitHub HTMLPreview](https://htmlpreview.github.io/?https://github.com/timKofoed/anime-studio-tools/blob/main/docs/tools-diagnostic-report.html) (or open `$ANIME_STUDIO/docs/tools-diagnostic-report.html` locally in any browser)
+
 ## Layout
 
 | Path | What |
 |---|---|
 | `tools/` | scripts and pinned Python requirements |
 | `examples/` | example scene, panel, timeline, phone and HyperFrames configs |
-| `docs/` | full skill references (`docs/<skill-name>.md`) |
+| `docs/` | full skill references (`docs/<skill-name>.md`) and [`tools-diagnostic-report.html`](docs/tools-diagnostic-report.html) |
 | `docs/recipes/` | focused recipes read only when needed (index in `docs/recipes/README.md`) |
 | `reference/` | HyperFrames `package.json` and lockfile from the tested install |
 | `envs/`, `models/`, `node22/`, `hf/` | created by `install.sh` (not in git) |
