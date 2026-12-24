@@ -44,7 +44,8 @@ Fixes: `docs/recipes/motion-and-effects.md`. For a composited object run `check_
 | Silences, fades, dead stops | `$PY $T/silence_check.py final.mp4 --noise -35 --min 0.3 --rms-at 250,258,262` | RMS falls into the fade |
 | Spoken lines | `$PY $T/transcribe_check.py final.mp4 --config scene.json` | every line a HIT |
 | Lip sync (runs per section and on the final cut; see `docs/recipes/sync-check.md`) | `$PY $T/sync_check.py scene --config scene.json --video final.mp4 --out work/sync/final` | no `fail`/`review` |
-| Locomotion / foot-ground contact | `$PY $T/check_locomotion.py --video shots/s5.mp4 --mode run|walk|fly|zero_g --out work/qa/s5_loc` | no `AIR_RUNNING`, `FOOT_SLIDE`, or `AIR_RUNNING_IN_FLIGHT`; inspect `*_locomotion_sheet.png` |
+| Locomotion / foot-slip | `$PY $T/check_locomotion.py --video shots/s5.mp4 --mode run|walk|fly|zero_g --out work/qa/s5_loc` | no `AIR_RUNNING`, `FOOT_SLIP`, or `AIR_RUNNING_IN_FLIGHT`; inspect `*_locomotion_sheet.png` (equal-scale foot vs ground arrows) |
+| Auto ground-speed match | `$PY $T/match_ground_speed.py --fg run_fg.mov --bg floor.png --out shots/s5.mp4 --verify` | `--fg` MUST have a transparent alpha background or clean solid/near-solid chroma backdrop (baked-in scenes fail gracefully with exit 2 and never touch `--out`) |
 | Eye-line / gaze contact | `$PY $T/check_gaze.py --video shots/s9.mp4 --mode mutual|target|camera --out work/qa/s9_gaze` | guidelines land in eye-band (no `LOOKING_AT_CHIN` / `LOOKING_AT_HAIR`); inspect `*_gaze_sheet.png` |
 | Loudness | `ffmpeg -i final.mp4 -af ebur128=peak=true -f null -` | about −16 to −14 LUFS for online video, true peak ≤ −1 dB |
 
@@ -69,7 +70,8 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/sheet_frames.py`
 - `$ANIME_STUDIO/tools/qa_sheet.sh`
 - `$ANIME_STUDIO/tools/check_shots.py` (each new clip: length, speech, face, costume/character drift, plus optional locomotion & gaze)
-- `$ANIME_STUDIO/tools/check_locomotion.py` (MediaPipe Pose Landmarker skeleton tracking + ground-support/optical-flow check; `run`, `walk`, `fly`, `zero_g`) (foot-ground surface support, foot-slide vs ground optical flow, and air-running legs in flight/zero-G)
+- `$ANIME_STUDIO/tools/check_locomotion.py` (MediaPipe Pose Landmarker stance-phase foot tracker + phase-correlation/template-match ground velocity; `run`, `walk`, `fly`, `zero_g` — flags `AIR_RUNNING`, `FOOT_SLIP` with signed `slip_px` / `recommended_bg_speed_multiplier`, and `AIR_RUNNING_IN_FLIGHT`)
+- `$ANIME_STUDIO/tools/match_ground_speed.py` (deterministic 1:1 background speed-matcher for separated runner clips; requires a transparent RGBA background or clean solid/near-solid chroma backdrop — rejects baked-in textured scenes with exit 2 without creating or modifying `--out`)
 - `$ANIME_STUDIO/tools/check_gaze.py` (MediaPipe Face Landmarker + anime eyelash/iris detector; back-eye-corner → pupil sight-lines for `mutual`, `target`, `camera`)
 - `$ANIME_STUDIO/tools/make_gaze_guide.py` (optional separate visual-instruction reference diagram for steering eye-level staging; never use as `image_path`)
 - `$ANIME_STUDIO/tools/qa_autofix.py` (mechanical fixes from a gate report, one re-assembly)
