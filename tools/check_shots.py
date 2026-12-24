@@ -25,10 +25,17 @@ import numpy as np
 import cv2
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TH = {"min_speech_s": 0.3, "face_frac": 0.3, "skin_rise": 0.08, "palette": 0.45, "palette_z": 3.5, "ref": 0.6, "ref_z": 3.5, "min_samples": 2}
+TH = {"min_speech_s": 0.3, "face_frac": 0.3, "skin_rise": 0.08, "palette": 0.45, "palette_z": 3.5, "palette_abs": 0.65, "ref": 0.6, "ref_z": 3.5, "ref_abs": 0.75, "min_samples": 2}
 
 def cascade():
-    for p in (os.path.join(HERE, "..", "models", "lbpcascade_animeface.xml"), os.environ.get("ANIME_FACE_CASCADE", "")):
+    env_root = os.environ.get("ANIME_STUDIO", "")
+    candidates = [
+        os.environ.get("ANIME_FACE_CASCADE", ""),
+        os.path.join(env_root, "models", "lbpcascade_animeface.xml") if env_root else "",
+        os.path.join(HERE, "..", "models", "lbpcascade_animeface.xml"),
+        "/workspace/anime-studio/models/lbpcascade_animeface.xml",
+    ]
+    for p in candidates:
         if p and os.path.isfile(p):
             c = cv2.CascadeClassifier(p)
             if not c.empty(): return c
@@ -67,12 +74,15 @@ def speech_s(p):
 
 def analyse(path, casc, step):
     n, fps = probe(path); cap = cv2.VideoCapture(path); rows = []
-    for f in range(0, n, step):
-        cap.set(cv2.CAP_PROP_POS_FRAMES, f); ok, im = cap.read()
-        if not ok: continue
-        im = cv2.resize(im, (640, int(round(640 * im.shape[0] / im.shape[1]))))
-        face, t = torso(im, casc)
-        rows.append({"frame": f, "face": face is not None, "skin": None if t is None else float(skin(t).mean()), "hist": None if t is None else hist(t)})
+    try:
+        for f in range(0, n, step):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, f); ok, im = cap.read()
+            if not ok: continue
+            im = cv2.resize(im, (640, int(round(640 * im.shape[0] / im.shape[1]))))
+            face, t = torso(im, casc)
+            rows.append({"frame": f, "face": face is not None, "skin": None if t is None else float(skin(t).mean()), "hist": None if t is None else hist(t)})
+    finally:
+        cap.release()
     return n, fps, rows
 
 def runs_of(frames, step, min_samples=1):
@@ -81,6 +91,41 @@ def runs_of(frames, step, min_samples=1):
         if out and f - out[-1][1] <= step: out[-1][1] = f; out[-1][2] += 1
         else: out.append([f, f, 1])
     return [(a, b) for a, b, k in out if k >= min_samples]
+
+def apply_drift_checks(res, th=TH, per_second=4):
+    """Flag palette and reference drift: robust z-score when >= 5 samples, absolute fallback when < 5."""
+    def robust_z(vals):
+        v = np.array(vals); med = np.median(v); mad = np.median(np.abs(v - med)) * 1.4826 or 1e-6; return (v - med) / mad
+    pal = [(r, r["metrics"]["palette_max"]) for r in res if "palette_max" in r.get("metrics", {})]
+    if len(pal) >= 5:
+        for (r, v), z in zip(pal, robust_z([v for _, v in pal])):
+            r["metrics"]["palette_z"] = round(float(z), 2)
+            if v >= th["palette"] and z >= th["palette_z"]:
+                fr = [f for f, x in r["metrics"]["_dist"] if x >= th["palette"]]; step = max(1, int(round(r["metrics"]["fps"] / per_second)))
+                for f0, f1 in runs_of(fr, step, th["min_samples"]):
+                    r["items"].append({"start_frame": f0, "end_frame": min(r["metrics"]["frames"] - 1, f1 + step - 1), "check": "palette", "severity": "review",
+                                       "reason": f"torso colours move away from the clip's start (distance {v:.2f}, z {z:.1f} among {len(pal)} clips)"})
+    else:
+        for r, v in pal:
+            if v >= th["palette_abs"]:
+                fr = [f for f, x in r["metrics"]["_dist"] if x >= th["palette_abs"]]; step = max(1, int(round(r["metrics"]["fps"] / per_second)))
+                for f0, f1 in runs_of(fr, step, th["min_samples"]):
+                    r["items"].append({"start_frame": f0, "end_frame": min(r["metrics"]["frames"] - 1, f1 + step - 1), "check": "palette", "severity": "review",
+                                       "reason": f"torso colours move away from the clip's start (distance {v:.2f} >= {th['palette_abs']:.2f}, absolute fallback with {len(pal)} clip(s))"})
+    byc = {}
+    for r in res:
+        for c, v in (r.get("metrics", {}).get("ref") or {}).items(): byc.setdefault(c, []).append((r, v))
+    for c, lst in byc.items():
+        if len(lst) >= 5:
+            for (r, v), z in zip(lst, robust_z([v for _, v in lst])):
+                if v >= th["ref"] and z >= th["ref_z"]:
+                    r["items"].append({"start_frame": 0, "end_frame": r["metrics"]["frames"] - 1, "check": "ref", "severity": "review",
+                                       "reason": f"character {c}: torso colours far from the model sheet (distance {v:.2f}, z {z:.1f} among {len(lst)} shots)"})
+        else:
+            for r, v in lst:
+                if v >= th["ref_abs"]:
+                    r["items"].append({"start_frame": 0, "end_frame": r["metrics"]["frames"] - 1, "check": "ref", "severity": "review",
+                                       "reason": f"character {c}: torso colours far from the model sheet (distance {v:.2f} >= {th['ref_abs']:.2f}, absolute fallback with {len(lst)} shot(s))"})
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
@@ -175,27 +220,8 @@ def main():
                 for it in grep.get("items", []):
                     items.append({"start_frame": it["start_frame"], "end_frame": it["end_frame"], "check": "gaze:" + it["check"], "severity": it.get("severity", "review"), "reason": it["reason"]})
         res.append({**j, "items": items, "metrics": m})
-    # cross-clip outliers: palette drift and reference distance
-    def robust_z(vals):
-        v = np.array(vals); med = np.median(v); mad = np.median(np.abs(v - med)) * 1.4826 or 1e-6; return (v - med) / mad
-    pal = [(r, r["metrics"]["palette_max"]) for r in res if "palette_max" in r.get("metrics", {})]
-    if len(pal) >= 5:
-        for (r, v), z in zip(pal, robust_z([v for _, v in pal])):
-            r["metrics"]["palette_z"] = round(float(z), 2)
-            if v >= TH["palette"] and z >= TH["palette_z"]:
-                fr = [f for f, x in r["metrics"]["_dist"] if x >= TH["palette"]]; step = max(1, int(round(r["metrics"]["fps"] / a.per_second)))
-                for f0, f1 in runs_of(fr, step, TH["min_samples"]):
-                    r["items"].append({"start_frame": f0, "end_frame": min(r["metrics"]["frames"] - 1, f1 + step - 1), "check": "palette", "severity": "review",
-                                       "reason": f"torso colours move away from the clip's start (distance {v:.2f}, z {z:.1f} among {len(pal)} clips)"})
-    byc = {}
-    for r in res:
-        for c, v in (r.get("metrics", {}).get("ref") or {}).items(): byc.setdefault(c, []).append((r, v))
-    for c, lst in byc.items():
-        zs = robust_z([v for _, v in lst]) if len(lst) >= 5 else [0] * len(lst)
-        for (r, v), z in zip(lst, zs):
-            if v >= TH["ref"] and z >= TH["ref_z"]:
-                r["items"].append({"start_frame": 0, "end_frame": r["metrics"]["frames"] - 1, "check": "ref", "severity": "review",
-                                   "reason": f"character {c}: torso colours far from the model sheet (distance {v:.2f}, z {z:.1f} among {len(lst)} shots)"})
+    # cross-clip outliers: palette drift and reference distance (with absolute fallback when < 5 samples)
+    apply_drift_checks(res, TH, a.per_second)
     for r in res:
         r.get("metrics", {}).pop("_dist", None)
         sev = [i.get("severity", "fail") for i in r["items"]]; r.setdefault("status", "fail" if "fail" in sev else ("review" if "review" in sev else "pass"))

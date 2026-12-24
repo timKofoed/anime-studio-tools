@@ -21,6 +21,7 @@ tested = {
     "spot_sfx.py", "make_sfx.py", "check_plates.py", "check_refs.py",
     "qa_autofix.py", "assemble_scene.py", "delivery_note.py",
     "check_locomotion.py", "check_gaze.py", "make_gaze_guide.py", "match_ground_speed.py",
+    "check_shots.py", "transcribe_check.py",
 }
 files = sorted(glob.glob(os.path.join(T, "*.py")))
 for f in files:
@@ -61,7 +62,37 @@ PYEOF
 run "anime face cascade (sync_check.py)" "$PYC" -c "import cv2; c=cv2.CascadeClassifier('$R/models/lbpcascade_animeface.xml'); assert not c.empty()"
 "$PYC" -c "import cv2,numpy as n; i=n.full((360,480,3),235,n.uint8); cv2.circle(i,(240,190),90,(40,60,200),-1); cv2.rectangle(i,(200,60),(280,110),(30,30,30),-1); cv2.imwrite('$W/panel.png',i)"
 run "BiRefNet cut-out (downloads ~1 GB on first run)" "$PYC" "$T/cutout.py" "$W/panel.png" --mask "$W/m.png" --cutout "$W/c.png"
-run "LaMa clean plate" "$PYC" "$T/clean_plate.py" "$W/panel.png" "$W/m.png" --output "$W/plate.png" --model "$R/models/big-lama.pt"
+run "cutout.py: soft alpha preserved + --keep-all / --min-area-frac" "$PYC" - "$T" <<'PYEOF'
+import sys, numpy as np
+sys.path.insert(0, sys.argv[1])
+import cutout
+a = np.zeros((64, 64), np.uint8)
+a[10:40, 10:40] = 255          # main component (900 px) with soft anti-aliased edge
+a[9, 10:40] = 128
+a[40, 10:40] = 64
+a[48:58, 48:58] = 200          # disconnected accessory (100 px = 11.1% of main)
+default = cutout.largest_component(a)
+assert default[9, 20] == 128 and default[40, 20] == 64, (int(default[9, 20]), int(default[40, 20]))
+assert default[52, 52] == 0, "default should drop smaller disconnected component"
+kept_frac = cutout.filter_components(a, min_area_frac=0.1)
+assert kept_frac[52, 52] == 200 and kept_frac[9, 20] == 128
+kept_all = cutout.filter_components(a, keep_all=True)
+assert kept_all[52, 52] == 200 and kept_all[40, 20] == 64
+PYEOF
+run "LaMa clean plate (default model resolution + feathered seam blend)" bash -c "cd '$W' && ANIME_STUDIO='$R' '$PYC' '$T/clean_plate.py' '$W/panel.png' '$W/m.png' --output '$W/plate.png' >/dev/null && '$PYC' - '$T' <<'PY'
+import sys, numpy as np
+sys.path.insert(0, sys.argv[1])
+import clean_plate as cp
+src = np.zeros((64, 64, 3), np.uint8)
+inp = np.full((64, 64, 3), 200, np.uint8)
+msk = np.zeros((64, 64), np.uint8); msk[20:44, 20:44] = 255
+feathered = cp.blend_plate(src, inp, msk, feather=5)
+hard = cp.blend_plate(src, inp, msk, feather=0)
+assert feathered[32, 32, 0] == 200 and feathered[2, 2, 0] == 0
+edge = feathered[20, 32, 0]
+assert 0 < int(edge) < 200, f'expected smooth boundary blend, got {edge}'
+assert set(np.unique(hard[:, :, 0]).tolist()) <= {0, 200}
+PY"
 run "faster-whisper loads (downloads the small model on first run)" "$PYC" -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')"
 if [ -x "$R/envs/song/bin/python" ]; then
   run "song venv imports" "$R/envs/song/bin/python" -c 'import demucs, stable_whisper, librosa, torch'
@@ -330,5 +361,55 @@ s0 = mgs.sample_scrolled_tile(tile, 0.0, 320)
 s1 = mgs.sample_scrolled_tile(tile, 15.0, 320)
 assert np.abs(s0.astype(int) - s1.astype(int)).mean() > 5.0, 'background did not scroll'
 PY"
+run "check_shots.py: <5-shot ref & palette fallback flags drift and passes matching shot" bash -c "cd '$A' && '$PYC' '$T/check_shots.py' --clips calm.mp4 --out cs_cli >/dev/null && '$PYC' - '$T' <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import check_shots as cs
+res = [
+    {'id': 'S01', 'clip': 'a.mp4', 'items': [], 'metrics': {'frames': 48, 'fps': 24.0, 'palette_max': 0.22, '_dist': [(0, 0.1), (6, 0.22), (12, 0.18)], 'ref': {'M': 0.30}}},
+    {'id': 'S02', 'clip': 'b.mp4', 'items': [], 'metrics': {'frames': 48, 'fps': 24.0, 'palette_max': 0.85, '_dist': [(0, 0.1), (6, 0.80), (12, 0.85)], 'ref': {'M': 0.88}}},
+]
+cs.apply_drift_checks(res, cs.TH, per_second=4)
+assert res[0]['items'] == [], f'matching shot should pass: {res[0]["items"]}'
+checks = {i['check'] for i in res[1]['items']}
+assert checks == {'palette', 'ref'}, f'expected palette+ref drift on <5 shots, got {checks}'
+PY"
+
+run "el_api.py: retries HTTP 503 and scrubs API key from errors" "$PYC" - "$T" <<'PYEOF'
+import os, sys, types
+sys.path.insert(0, sys.argv[1])
+os.environ["ELEVENLABS_API_KEY"] = "sk_test_secret_987654321"
+import el_api
+calls = []
+def fake_req(method, url, headers=None, timeout=None, **kw):
+    calls.append((method, url, headers.get("xi-api-key")))
+    if len(calls) == 1:
+        return types.SimpleNamespace(status_code=503, text="service unavailable", headers={})
+    return types.SimpleNamespace(status_code=200, text="ok", headers={})
+el_api.requests.request = fake_req
+el_api.time.sleep = lambda _s: None
+r = el_api.call("GET", "/v1/user", retries=3, backoff=0.0)
+assert r.status_code == 200 and len(calls) == 2, (r.status_code, len(calls))
+assert "sk_test_secret_987654321" not in el_api.scrub("err sk_test_secret_987654321!")
+assert "[REDACTED]" in el_api.scrub("err sk_test_secret_987654321!")
+try:
+    el_api.check(types.SimpleNamespace(status_code=500, text="bad key sk_test_secret_987654321"))
+    raise AssertionError("check() should have exited on 500")
+except SystemExit as exc:
+    msg = str(exc)
+    assert "sk_test_secret_987654321" not in msg and "[REDACTED]" in msg, msg
+PYEOF
+
+run "transcribe_check.py: Unicode normalise + order/multiplicity-aware coverage" "$PYC" - "$T" <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import transcribe_check as tc
+assert tc.normalise("Hillerød café — don’t stop!") == "hillerød café don't stop", tc.normalise("Hillerød café — don’t stop!")
+assert tc.coverage("Hillerød café", "hillerød café") == 1.0
+assert tc.coverage("go now", "prev go now next") == 1.0
+assert tc.coverage("wait wait wait", "wait") < 0.4, tc.coverage("wait wait wait", "wait")
+assert tc.coverage("the cat chased the dog", "dog the chased cat the") < 0.7
+PYEOF
+
 rm -rf "$W"
 [ $fail = 0 ] && echo "ALL PASS" || { echo "SOME FAILED"; exit 1; }

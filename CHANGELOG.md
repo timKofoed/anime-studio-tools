@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (P1 accuracy & autonomy hardening)
+
+- `cutout.py`: preserve BiRefNet's soft anti-aliased alpha inside kept components instead of binarizing kept pixels to `255`; add `--keep-all` and `--min-area-frac` (default `1.0`, backwards-compatible largest-only) so disconnected accessories/parts can be retained when needed.
+- `check_shots.py`: add absolute Bhattacharyya-distance fallback thresholds (`palette_abs = 0.65`, `ref_abs = 0.75`, overridable via `--set`) so `ref` and `palette` drift checks still catch obvious mismatches on short scenes/trailers with `< 5` shots instead of silently setting `z = 0`; also resolve `lbpcascade_animeface.xml` via `$ANIME_STUDIO/models` and `/workspace/anime-studio/models`, and release `VideoCapture` in `try/finally`.
+- `clean_plate.py`: resolve default `--model` across `$ANIME_STUDIO/models/big-lama.pt`, `<script_dir>/../models/big-lama.pt`, `/workspace/anime-studio/models/big-lama.pt`, and `./big-lama.pt`; replace hard binary outside-hole pasting with a Gaussian-feathered boundary blend (`--feather`, default `5` px; `0` for hard edge).
+- `el_api.py`: add exponential-backoff retries (honoring numeric `Retry-After` when present) for transient HTTP 5xx (`500, 502, 503, 504`) and `requests.RequestException` alongside HTTP `429`, keeping `ELEVENLABS_API_KEY` scrubbing intact on all error paths.
+- `transcribe_check.py` & `tts_batch.py`: make word normalization Unicode-aware (`NFC` + `[^\w']+|_+`) so accented/non-ASCII dialogue is preserved; replace bag-of-words `set()` scoring with order- and multiplicity-aware word LCS coverage; support `--language auto` in `transcribe_check.py` and configurable `--language` (plus line/character/shotlist `language` passthrough) in `tts_batch.py`.
+- `shotlist.py` & `examples/shotlist_example.json`: align stale `eleven_v3` schema/example model references to `eleven_v4` (matching `el_tts.py` and `tts_batch.py`).
+- `smoke_test.sh`: add lean offline functional tests for all P1 fixes (`cutout.py` soft alpha & component filtering, `clean_plate.py` default model resolution & feathered seam blend, `check_shots.py` `< 5`-shot fallback, `el_api.py` 503 retry & key scrubbing, `transcribe_check.py` Unicode + LCS scoring) and drop redundant `--help` checks for newly functionally tested CLIs (39/39 PASS).
+
 ## Unreleased (P0 hardening & test-suite optimization)
 
 - `key_composite.py`: compute `chroma_alpha()` on the raw resized foreground *before* `despill()` so green-screen backdrops actually key out instead of evaluating `alpha = 1.0` everywhere; release `VideoCapture` in `try/finally`.

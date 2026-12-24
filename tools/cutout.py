@@ -31,19 +31,34 @@ def parse_box(text: str) -> tuple[int, int, int, int]:
     return min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
 
 
-def largest_component(binary: np.ndarray) -> np.ndarray:
-    """Keep only the largest connected component of a 0/255 mask."""
+def filter_components(
+    alpha: np.ndarray,
+    min_area_frac: float = 1.0,
+    keep_all: bool = False,
+) -> np.ndarray:
+    """Keep connected components meeting min_area_frac * largest_area, preserving soft alpha."""
+    if keep_all or min_area_frac <= 0.0:
+        return alpha.copy()
     n, labels, stats, _ = cv2.connectedComponentsWithStats(
-        (binary > 0).astype(np.uint8), connectivity=8
+        (alpha > 0).astype(np.uint8), connectivity=8
     )
     if n <= 1:
-        return np.zeros_like(binary)
+        return np.zeros_like(alpha)
     # Label 0 is the background.
     areas = stats[1:, cv2.CC_STAT_AREA]
-    keep = 1 + int(np.argmax(areas))
-    out = np.zeros_like(binary)
-    out[labels == keep] = 255
-    return out
+    largest = int(areas.max())
+    if min_area_frac >= 1.0:
+        keep_mask = labels == (1 + int(np.argmax(areas)))
+    else:
+        thresh = min_area_frac * largest
+        keep_labels = [1 + i for i, area in enumerate(areas) if area >= thresh]
+        keep_mask = np.isin(labels, keep_labels)
+    return np.where(keep_mask, alpha, 0).astype(alpha.dtype)
+
+
+def largest_component(alpha: np.ndarray) -> np.ndarray:
+    """Keep only the largest connected component, preserving soft alpha values."""
+    return filter_components(alpha, min_area_frac=1.0, keep_all=False)
 
 
 
@@ -130,6 +145,17 @@ def main() -> int:
         help="keep only pixels inside this box, x1,y1,x2,y2; repeatable (union)",
     )
     ap.add_argument(
+        "--keep-all",
+        action="store_true",
+        help="keep all connected components (do not drop disconnected parts/accessories)",
+    )
+    ap.add_argument(
+        "--min-area-frac",
+        type=float,
+        default=1.0,
+        help="keep components with area >= FRAC * largest component (default: 1.0 = largest only)",
+    )
+    ap.add_argument(
         "--on-green",
         help="optional flat-green PNG of the cut-out, for an image-to-video pass",
     )
@@ -158,7 +184,11 @@ def main() -> int:
     alpha = rgba[:, :, 3]
     mask = apply_excludes(alpha, args.exclude)
     mask = apply_keeps(mask, args.keep)
-    mask = largest_component(mask)
+    mask = filter_components(
+        mask,
+        min_area_frac=args.min_area_frac,
+        keep_all=args.keep_all,
+    )
 
     orig = np.array(pil)
     # OpenCV wants BGR for the colour channels of the cut-out we write later;

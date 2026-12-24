@@ -8,9 +8,9 @@
  "style": "2D anime TV series look, clean cel shading, soft dusk rim light, 16:9",
  "characters": {
   "M": {"name": "Mara", "look": "woman in her thirties, short dark hair, green raincoat",
-        "sheet": "refs/mara_sheet.png", "cutout": "refs/crop_mara.png", "voice": "<voice id the user picked>", "model": "eleven_v3"},
+        "sheet": "refs/mara_sheet.png", "cutout": "refs/crop_mara.png", "voice": "<voice id the user picked>", "model": "eleven_v4"},
   "I": {"name": "Ilan", "look": "man in his thirties, grey courier jacket, red bicycle",
-        "sheet": "refs/ilan_sheet.png", "voice": "<voice id the user picked>", "model": "eleven_v3"}
+        "sheet": "refs/ilan_sheet.png", "voice": "<voice id the user picked>", "model": "eleven_v4"}
  },
  "settings": {
   "roof": {"look": "city rooftop garden at dusk, tomato plants in crates, a rooftop door", "sheet": "refs/roof.png", "ambience": "city"}

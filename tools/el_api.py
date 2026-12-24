@@ -3,6 +3,7 @@ import json, os, sys, time
 import requests
 
 BASE = "https://api.elevenlabs.io"
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
 def key():
     k = os.environ.get("ELEVENLABS_API_KEY")
@@ -14,18 +15,30 @@ def scrub(text):
     k = os.environ.get("ELEVENLABS_API_KEY") or ""
     return text.replace(k, "[REDACTED]") if k else text
 
-def call(method, path, retries=4, **kw):
-    """One request at a time; retries 429 (system_busy) with backoff. Returns the response."""
-    headers = kw.pop("headers", {}); headers["xi-api-key"] = key()
+def _retry_delay(attempt, status_code=None, headers=None, backoff=2.0):
+    if headers:
+        ra = headers.get("Retry-After")
+        if ra is not None:
+            try:
+                return max(0.0, min(float(ra), 30.0))
+            except ValueError:
+                pass
+    base = 5.0 if status_code == 429 else backoff
+    return base * (2 ** attempt)
+
+def call(method, path, retries=4, backoff=2.0, **kw):
+    """One request at a time; retries 429, transient 5xx, and network errors with exponential backoff. Returns the response."""
+    headers = dict(kw.pop("headers", {})); headers["xi-api-key"] = key()
+    r = None
     for attempt in range(retries):
         try:
             r = requests.request(method, BASE + path, headers=headers, timeout=180, **kw)
         except requests.RequestException as e:
             if attempt == retries - 1:
                 sys.exit(scrub(f"request failed: {e}"))
-            time.sleep(3 * (attempt + 1)); continue
-        if r.status_code == 429 and attempt < retries - 1:
-            time.sleep(5 * (attempt + 1)); continue
+            time.sleep(_retry_delay(attempt, backoff=backoff)); continue
+        if r.status_code in RETRYABLE_STATUS and attempt < retries - 1:
+            time.sleep(_retry_delay(attempt, status_code=r.status_code, headers=getattr(r, "headers", None), backoff=backoff)); continue
         return r
     return r
 

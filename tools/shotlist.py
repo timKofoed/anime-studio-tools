@@ -10,7 +10,7 @@ Schema (paths relative to the shotlist file; full reference: docs/recipes/automa
   "style": "anime cel-shaded TV look, soft rim light, 16:9",            # house style line, starts every prompt
   "characters": {"M": {"name": "Mara", "look": "woman in her thirties, short dark hair, green raincoat",
                        "sheet": "refs/mara_sheet.png", "cutout": "refs/crop_mara.png",
-                       "voice": "<ElevenLabs voice id>", "model": "eleven_v3"}},
+                       "voice": "<ElevenLabs voice id>", "model": "eleven_v4"}},
   "settings":   {"roof": {"look": "city rooftop garden at dusk", "sheet": "refs/roof.png", "ambience": "night"}},
   "ambience":   {"night": "work/bed_night.wav", "fire": {"kind": "fire"}},  # file, or make_ambient.py kind
   "lines":      {"L01": {"speaker": "M", "text": "[quietly pleased] They finally bloomed.", "wav": "lines/L01.wav"}},
