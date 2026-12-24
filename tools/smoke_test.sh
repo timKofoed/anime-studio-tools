@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Quick check that the tools, venvs and weights work. Prints PASS/FAIL per step; exit 1 on any FAIL.
 set -uo pipefail
-R=${ANIME_STUDIO:-/workspace/anime-studio}; T=${TOOLS_DIR:-"$R/tools"}; PYC="$R/envs/core/bin/python"
+R=${ANIME_STUDIO:-/workspace/anime-studio}; export ANIME_STUDIO="$R"; T=${TOOLS_DIR:-"$R/tools"}; PYC="$R/envs/core/bin/python"
 export PATH="$HOME/bin:$PATH"
 W=$(mktemp -d); fail=0
 ok() { echo "PASS  $1"; }; bad() { echo "FAIL  $1"; fail=1; }
@@ -22,6 +22,8 @@ tested = {
     "qa_autofix.py", "assemble_scene.py", "delivery_note.py",
     "check_locomotion.py", "check_gaze.py", "make_gaze_guide.py", "match_ground_speed.py",
     "check_shots.py", "transcribe_check.py",
+    "animate_parts.py", "assemble_timeline.py", "audio_sync.py",
+    "measure_brightness.py", "split_panels.py",
 }
 files = sorted(glob.glob(os.path.join(T, "*.py")))
 for f in files:
@@ -409,6 +411,128 @@ assert tc.coverage("Hillerød café", "hillerød café") == 1.0
 assert tc.coverage("go now", "prev go now next") == 1.0
 assert tc.coverage("wait wait wait", "wait") < 0.4, tc.coverage("wait wait wait", "wait")
 assert tc.coverage("the cat chased the dog", "dog the chased cat the") < 0.7
+PYEOF
+
+
+run "animate_parts.py: odd dims padded + multi-embers + glow without fire" "$PYC" - "$T" "$W" <<'PYEOF'
+import json, subprocess, sys, cv2, numpy as np
+T, W = sys.argv[1], sys.argv[2]
+sys.path.insert(0, T)
+from mvlib import probe, read_frames
+# Odd-dimension panel (161x121)
+img = np.full((121, 161, 3), 80, np.uint8)
+plate = np.full((121, 161, 3), 80, np.uint8)
+mask = np.zeros((121, 161), np.uint8); cv2.circle(mask, (80, 60), 25, 255, -1)
+cv2.imwrite(f"{W}/ap_img.png", img); cv2.imwrite(f"{W}/ap_plate.png", plate); cv2.imwrite(f"{W}/ap_mask.png", mask)
+cfg = {
+    "fps": 12, "duration": 1.0, "seed": 5,
+    "elements": [
+        {"type": "glow", "x_start": 0, "width": 160, "strength": 0.6, "ambient_amp": 0.25, "ambient_cycles": 1},
+        {"type": "embers", "count": 25, "x_range": [10, 40], "y_range": [60, 110], "color": [0, 0, 255], "life_period": 1.0},
+        {"type": "embers", "count": 25, "x_range": [120, 150], "y_range": [60, 110], "color": [255, 0, 0], "life_period": 1.0},
+    ],
+}
+open(f"{W}/ap_cfg.json", "w").write(json.dumps(cfg))
+out = f"{W}/ap_out.mp4"
+r = subprocess.run([sys.executable, f"{T}/animate_parts.py", "--config", f"{W}/ap_cfg.json",
+                    "--image", f"{W}/ap_img.png", "--plate", f"{W}/ap_plate.png",
+                    "--mask", f"{W}/ap_mask.png", "-o", out], capture_output=True, text=True)
+assert r.returncode == 0, r.stderr
+info = probe(out)
+assert info["width"] == 162 and info["height"] == 122 and info["frames"] == 12, info
+frs = read_frames(out)
+# Glow without fire pulses between frame 0 (sin=0) and frame 3 (sin=1)
+assert float(np.mean(frs[3])) > float(np.mean(frs[0])) + 1.0, (np.mean(frs[0]), np.mean(frs[3]))
+# Both left (red) and right (blue) ember layers must have independent non-zero motion
+left_diff = float(np.mean(np.abs(frs[4][:, :50, 2].astype(float) - frs[0][:, :50, 2].astype(float))))
+right_diff = float(np.mean(np.abs(frs[4][:, 110:, 0].astype(float) - frs[0][:, 110:, 0].astype(float))))
+assert left_diff > 0.2 and right_diff > 0.2, (left_diff, right_diff)
+PYEOF
+
+run "assemble_timeline.py: clean timeline exits 0 + frame MISMATCH exits 1" "$PYC" - "$T" "$W" <<'PYEOF'
+import json, subprocess, sys, numpy as np
+T, W = sys.argv[1], sys.argv[2]
+sys.path.insert(0, T)
+from mvlib import Writer
+# 24f @ 24fps (1.0s) and 48f @ 48fps (1.0s)
+for name, n, fps in (("tl_24.mp4", 24, 24), ("tl_48.mp4", 48, 48)):
+    w = Writer(f"{W}/{name}", 160, 120, fps=fps)
+    for i in range(n): w.write(np.full((120, 160, 3), (i * 5) % 255, np.uint8))
+    w.close()
+ok_tl = {"fps": 24, "size": [160, 120], "out": f"{W}/tl_ok.mp4", "segments": [{"label": "a", "src": f"{W}/tl_24.mp4", "frames": 24}]}
+open(f"{W}/tl_ok.json", "w").write(json.dumps(ok_tl))
+r_ok = subprocess.run([sys.executable, f"{T}/assemble_timeline.py", f"{W}/tl_ok.json", "--report", f"{W}/tl_ok_rep.json"], capture_output=True, text=True)
+assert r_ok.returncode == 0 and json.load(open(f"{W}/tl_ok_rep.json"))["ok"] is True, (r_ok.returncode, r_ok.stdout, r_ok.stderr)
+# 48f@48fps downsampled to 24fps yields 24 frames, so requesting 40 frames triggers MISMATCH -> exit 1
+bad_tl = {"fps": 24, "size": [160, 120], "out": f"{W}/tl_bad.mp4", "segments": [{"label": "b", "src": f"{W}/tl_48.mp4", "frames": 40}]}
+open(f"{W}/tl_bad.json", "w").write(json.dumps(bad_tl))
+r_bad = subprocess.run([sys.executable, f"{T}/assemble_timeline.py", f"{W}/tl_bad.json", "--report", f"{W}/tl_bad_rep.json"], capture_output=True, text=True)
+assert r_bad.returncode == 1 and "MISMATCH" in r_bad.stdout, (r_bad.returncode, r_bad.stdout, r_bad.stderr)
+assert json.load(open(f"{W}/tl_bad_rep.json"))["ok"] is False
+PYEOF
+
+run "audio_sync.py: t=0 clamp (no negative -ss) + FFT lag recovery" "$PYC" - "$T" "$W" <<'PYEOF'
+import re, subprocess, sys, wave, numpy as np
+T, W = sys.argv[1], sys.argv[2]
+sr = 16000; rng = np.random.default_rng(42)
+sig = (rng.standard_normal(sr * 3) * 0.25 * 32767).astype(np.int16)
+def write_wav(path, samples):
+    with wave.open(path, "wb") as wf:
+        wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(sr); wf.writeframes(samples.tobytes())
+write_wav(f"{W}/as_song.wav", sig)
+write_wav(f"{W}/as_ok.wav", sig)
+# Shift video audio ahead by +25 ms (400 samples): x(t) = song(t + 0.025) => lag = +400 samples (+25.00 ms)
+write_wav(f"{W}/as_off.wav", np.concatenate([sig[400:], np.zeros(400, np.int16)]))
+r_ok = subprocess.run([sys.executable, f"{T}/audio_sync.py", f"{W}/as_ok.wav", f"{W}/as_song.wav",
+                       "--windows", "0.0,0.5", "--len", "0.8", "--max-lag-ms", "200", "--tol-ms", "2.0"],
+                      capture_output=True, text=True)
+assert r_ok.returncode == 0 and "PASS" in r_ok.stdout, (r_ok.returncode, r_ok.stdout, r_ok.stderr)
+r_off = subprocess.run([sys.executable, f"{T}/audio_sync.py", f"{W}/as_off.wav", f"{W}/as_song.wav",
+                        "--windows", "0.0", "--len", "0.8", "--max-lag-ms", "200", "--tol-ms", "2.0"],
+                       capture_output=True, text=True)
+assert r_off.returncode == 1 and "FAIL" in r_off.stdout, (r_off.returncode, r_off.stdout, r_off.stderr)
+m = re.search(r"lag ([+-]?\d+) samples", r_off.stdout)
+assert m and abs(int(m.group(1)) - 400) <= 2, r_off.stdout
+PYEOF
+
+run "measure_brightness.py + split_panels.py: TemporaryDirectory flash check & missing-image guard" "$PYC" - "$T" "$W" <<'PYEOF'
+import json, subprocess, sys, cv2, numpy as np
+T, W = sys.argv[1], sys.argv[2]
+sys.path.insert(0, T)
+from mvlib import Writer
+# 1. measure_brightness.py on 12-frame clip with a 3-frame flash
+w = Writer(f"{W}/mb.mp4", 160, 120, fps=24)
+for i in range(12): w.write(np.full((120, 160, 3), 220 if 4 <= i <= 6 else 30, np.uint8))
+w.close()
+r_mb = subprocess.run([sys.executable, f"{T}/measure_brightness.py", f"{W}/mb.mp4", "--json"], capture_output=True, text=True)
+assert r_mb.returncode == 0, r_mb.stderr
+d = json.loads(r_mb.stdout)
+assert d["frames"] == 12 and len(d["flashes"]) == 1, d
+# 2. split_panels.py on synthetic 2-panel page + missing image guard
+page = np.full((220, 300, 3), 255, np.uint8)
+page[10:100, 10:290] = (50, 80, 120); page[120:210, 10:290] = (120, 80, 50)
+cv2.imwrite(f"{W}/sp_page.png", page)
+r_sp = subprocess.run([sys.executable, f"{T}/split_panels.py", f"{W}/sp_page.png", "--outdir", f"{W}/sp_out"], capture_output=True, text=True)
+assert r_sp.returncode == 0 and len(json.load(open(f"{W}/sp_out/panels.json"))["panels"]) == 2, (r_sp.returncode, r_sp.stdout, r_sp.stderr)
+r_bad = subprocess.run([sys.executable, f"{T}/split_panels.py", f"{W}/does_not_exist.png", "--outdir", f"{W}/sp_out"], capture_output=True, text=True)
+assert r_bad.returncode != 0 and "could not read image" in r_bad.stderr, (r_bad.returncode, r_bad.stderr)
+PYEOF
+
+run "MediaPipe Pose & Face real .task model initialization and inference" "$PYC" - "$T" <<'PYEOF'
+import sys, numpy as np
+sys.path.insert(0, sys.argv[1])
+import check_locomotion as cl, check_gaze as cg
+mp_p, pose_det = cl.load_pose_landmarker()
+assert mp_p is not None and pose_det is not None, "pose_landmarker_lite.task failed to load"
+frame = np.full((240, 320, 3), 180, np.uint8)
+kp = cl.detect_pose_keypoints(frame, mp_p, pose_det, 320, 240)
+assert kp is None or isinstance(kp, dict), type(kp)
+pose_det.close()
+mp_f, face_det = cg.load_face_landmarker()
+assert mp_f is not None and face_det is not None, "face_landmarker.task failed to load"
+faces = cg.detect_mp_faces(frame, mp_f, face_det, "camera")
+assert isinstance(faces, list), type(faces)
+face_det.close()
 PYEOF
 
 rm -rf "$W"

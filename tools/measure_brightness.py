@@ -14,12 +14,15 @@ ap.add_argument("--fps", type=float, default=24); ap.add_argument("--on-delta", 
 ap.add_argument("--full-frac", type=float, default=0.8); ap.add_argument("--json", action="store_true")
 ap.add_argument("--dump", help="write per-frame YAVG csv")
 a = ap.parse_args()
-tmp = tempfile.mktemp(suffix=".txt"); cmd = ["ffmpeg", "-v", "error"]
-cmd += ["-ss", str(a.start)] if a.start else []
-cmd += ["-t", str(a.end - a.start)] if a.end else []
-cmd += ["-i", a.video, "-vf", f"signalstats,metadata=print:key=lavfi.signalstats.YAVG:file={tmp}", "-f", "null", "-"]
-subprocess.run(cmd, check=True)
-v = np.array([float(x) for x in re.findall(r"YAVG=([\d.]+)", open(tmp).read())]); os.remove(tmp)
+with tempfile.TemporaryDirectory() as tmpdir:
+    tmp = os.path.join(tmpdir, "yavg.txt")
+    cmd = ["ffmpeg", "-v", "error"]
+    cmd += ["-ss", str(a.start)] if a.start else []
+    cmd += ["-t", str(a.end - a.start)] if a.end else []
+    cmd += ["-i", a.video, "-vf", f"signalstats,metadata=print:key=lavfi.signalstats.YAVG:file={tmp}", "-f", "null", "-"]
+    subprocess.run(cmd, check=True)
+    with open(tmp) as fh:
+        v = np.array([float(x) for x in re.findall(r"YAVG=([\d.]+)", fh.read())])
 base, top = float(np.median(v)), float(v.max()); on = v > base + a.on_delta; full = v > base + a.full_frac * (top - base)
 T = lambda i: round(a.start + i / a.fps, 3); ev = []; cur = None
 for i in range(1, len(v)):

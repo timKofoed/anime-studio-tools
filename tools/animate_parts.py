@@ -263,29 +263,39 @@ def render_frame(
     duration,
     elements,
     prot,
-    ember_state,
+    ember_states,
 ):
     mx, my = build_character_maps(xx, yy, t, duration, elements)
     char = cv2.remap(orig, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
     ca = cv2.remap(alpha, mx, my, cv2.INTER_LINEAR)[..., None]
     frame = plate * (1.0 - ca) + char * ca
     fl = 1.0
+    has_fire = False
     for el in elements:
         if el["type"] == "fire":
             frame, fl = apply_fire(frame, orig, xx, yy, t, duration, prot, el)
+            has_fire = True
     for el in elements:
         if el["type"] == "glow":
-            frame = apply_glow(frame, xx, prot, fl, el)
-    for el in elements:
+            if has_fire:
+                fl_glow = fl
+            else:
+                amp = float(el.get("ambient_amp", 0.12))
+                cycles = int(el.get("ambient_cycles", 2))
+                fl_glow = 1.0 + amp * math.sin(2.0 * math.pi * t * cycles / duration)
+            frame = apply_glow(frame, xx, prot, fl_glow, el)
+    for idx, el in enumerate(elements):
         if el["type"] == "embers":
             frame = apply_embers(
-                frame, t, duration, prot, ember_state, el, orig.shape[0], orig.shape[1]
+                frame, t, duration, prot, ember_states[idx], el, orig.shape[0], orig.shape[1]
             )
     return np.clip(frame, 0, 255).astype(np.uint8)
 
 
-def write_video(path: Path, frames: list[np.ndarray], fps: int) -> None:
+def write_video(path: Path, frames: list[np.ndarray], fps: int) -> tuple[int, int]:
     h, w = frames[0].shape[:2]
+    pad_h, pad_w = h % 2, w % 2
+    out_h, out_w = h + pad_h, w + pad_w
     path.parent.mkdir(parents=True, exist_ok=True)
     proc = subprocess.Popen(
         [
@@ -298,7 +308,7 @@ def write_video(path: Path, frames: list[np.ndarray], fps: int) -> None:
             "-pix_fmt",
             "bgr24",
             "-s",
-            f"{w}x{h}",
+            f"{out_w}x{out_h}",
             "-r",
             str(fps),
             "-i",
@@ -315,11 +325,14 @@ def write_video(path: Path, frames: list[np.ndarray], fps: int) -> None:
     )
     assert proc.stdin is not None
     for frame in frames:
-        proc.stdin.write(frame.tobytes())
+        if pad_h or pad_w:
+            frame = cv2.copyMakeBorder(frame, 0, pad_h, 0, pad_w, cv2.BORDER_REPLICATE)
+        proc.stdin.write(np.ascontiguousarray(frame).tobytes())
     proc.stdin.close()
     rc = proc.wait()
     if rc != 0:
         raise RuntimeError(f"ffmpeg exited {rc}")
+    return out_w, out_h
 
 
 def main() -> int:
@@ -394,12 +407,16 @@ def main() -> int:
     prot = protect_mask(h, w, cfg.get("protect") or [])
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
 
-    ember_state = None
-    for el in elements:
+    ember_states: dict[int, dict] = {}
+    has_fire_el = any(el["type"] == "fire" for el in elements)
+    if any(el["type"] == "glow" for el in elements) and not has_fire_el:
+        print("note: glow element has no fire element; using loop-safe ambient pulse", file=sys.stderr)
+    for idx, el in enumerate(elements):
         if el["type"] == "fire":
             el["_mask"] = warm_fire_mask(orig, xx, prot, el)
         if el["type"] == "embers":
-            ember_state = init_embers(el, seed)
+            el_seed = int(el.get("seed", seed + idx))
+            ember_states[idx] = init_embers(el, el_seed)
 
     known = {"breath", "stroke", "fire", "embers", "glow", "wheel", "wing"}
     for el in elements:
@@ -410,16 +427,17 @@ def main() -> int:
     for i in range(n):
         t = i / fps
         frames.append(
-            render_frame(t, orig, plate, alpha, xx, yy, duration, elements, prot, ember_state)
+            render_frame(t, orig, plate, alpha, xx, yy, duration, elements, prot, ember_states)
         )
 
-    wrap = render_frame(duration, orig, plate, alpha, xx, yy, duration, elements, prot, ember_state)
+    wrap = render_frame(duration, orig, plate, alpha, xx, yy, duration, elements, prot, ember_states)
     seam = float(np.mean(np.abs(wrap.astype(np.int16) - frames[0].astype(np.int16))))
     print(f"loop seam  t=0 vs t={duration:g}s  mean abs diff = {seam:.4f}  (near 0 is a clean join)")
 
     out = Path(args.output)
-    write_video(out, frames, fps)
-    print(f"wrote {out}  ({n} frames, {w}x{h} @ {fps} fps, {duration:g}s)")
+    out_w, out_h = write_video(out, frames, fps)
+    pad_note = f" (padded from {w}x{h} for yuv420p)" if (out_w, out_h) != (w, h) else ""
+    print(f"wrote {out}  ({n} frames, {out_w}x{out_h}{pad_note} @ {fps} fps, {duration:g}s)")
     return 0
 
 

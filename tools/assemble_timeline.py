@@ -48,8 +48,9 @@ if fo:  # make the last frame fully black: fade ends one frame before the end
     chain += f",fade=t=out:st={fo['start']}:d={fo['dur'] - 1 / fps:.6f}"
 subprocess.run(["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", ";".join(fc) + ";" + chain + "[v]", "-map", "[v]",
                 "-r", str(fps), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", str(T.get("crf", 18)), out], check=True)
-info = probe(out); rep = dict(out=out, frames=info["frames"], duration=info["duration"], expected_frames=total, segments=plan)
-ok = info["frames"] == total; print(f"{out}: {info['frames']} frames, {info['duration']:.3f}s  {'OK' if ok else 'MISMATCH'}")
+info = probe(out); ok = info["frames"] == total
+rep = dict(out=out, frames=info["frames"], duration=info["duration"], expected_frames=total, ok=ok, segments=plan)
+print(f"{out}: {info['frames']} frames, {info['duration']:.3f}s  {'OK' if ok else 'MISMATCH'}")
 au = T.get("audio")
 if au:
     adur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", P(au["src"])], capture_output=True, text=True).stdout)

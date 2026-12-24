@@ -20,7 +20,20 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); SR = 48000
 
 def probe_frames(p, fps):
-    d = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p])); return int(d * fps)
+    out = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
+         "-show_entries", "stream=nb_read_frames,nb_frames:format=duration", "-of", "json", p],
+        text=True,
+    )
+    j = json.loads(out)
+    streams = j.get("streams") or []
+    if streams:
+        for key in ("nb_read_frames", "nb_frames"):
+            val = streams[0].get(key)
+            if val is not None and str(val).isdigit() and int(val) > 0:
+                return int(val)
+    d = float((j.get("format") or {}).get("duration") or 0.0)
+    return int(round(d * fps))
 
 def dur(p): return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p]))
 
