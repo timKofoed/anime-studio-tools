@@ -47,7 +47,7 @@ Layer order: clean plate → animated cut-out (feathered alpha) → additive lig
 Whole seconds at a fixed rate (24 fps). Every periodic term (breath, stroke, flicker, particle life, wheel turn) must divide the loop length; the script warns otherwise and prints the mean difference between the wrap frame and frame 0 (near 0 = seamless; the test example gave 0.0000).
 
 ### g. QA
-No bright edge halo or green fringe; props stay rigid (cut a separate hand-and-tool layer if a knife bends); ink lines don't boil; no style drift; fire actually moves; invisible loop seam; every bubble unchanged and on top.
+Composite onto plates decoded or piped as lossless frames (PNG), never intermediate `.jpg`. Check the pre-encode frames with `$PY $T/check_matte_leak.py --comp pre/ --plate plate/` (exit 1 lists frames with a box, seam or alpha bleed) before trusting a video review that reports a faint rectangle. No bright edge halo or green fringe; props stay rigid (cut a separate hand-and-tool layer if a knife bends); ink lines don't boil; no style drift; fire actually moves; invisible loop seam; every bubble unchanged and on top.
 
 ## Config
 `elements`: `breath`, `stroke`, `fire`, `embers`, `glow`, optionally `wheel`, `wing`, each with `center`, `size`, `amplitude`, `period` (see the example). `protect`: list of `[x1, y1, x2, y2]`. The example is the "Rooftop garden" top panel (a woman watering plants): a chest breath and a watering-can stroke, with the bubble protected; 4 s loop, 96 frames.

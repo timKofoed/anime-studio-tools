@@ -6,6 +6,14 @@ last frames if it needs to loop. The key uses a green-minus-red/blue
 threshold, a despill on the green channel, and a small erode (choke) so a
 fringe does not remain on hair or fur.
 
+After the edge blur the alpha gets a noise-floor crunch (--alpha-floor,
+default 0.015): residual alpha below the floor becomes exactly 0 and a
+smoothstep ramp just above it keeps the edge soft. Without it the blur
+spreads tiny non-zero alpha back into the keyed background, and on a dark
+plate that shows up as a faint rectangular tint over the keyed layer.
+Where the final alpha is exactly 0 the background pixel is copied unchanged,
+and the 8-bit output is rounded (not truncated).
+
     python key_composite.py --plate PLATE.png --i2v CHAR_GREEN.mp4 \
         --output OUT.mp4 --x 200 --width 648 \
         --protect 730,0,1080,200
@@ -88,6 +96,37 @@ def chroma_alpha(
     return out, alpha
 
 
+ALPHA_KNEE = 0.12  # smoothstep knee above the hard-zero floor
+
+
+def crunch_alpha(alpha: np.ndarray, floor: float, knee: float = ALPHA_KNEE) -> np.ndarray:
+    """Hard-zero alpha below the floor; smoothstep ramp from floor to knee.
+
+    Run after any blur/feather: blurring spreads tiny residual alpha into the
+    keyed background, and even alpha ~0.01 visibly tints a dark plate.
+    """
+    if floor <= 0:
+        return alpha.astype(np.float32)
+    knee = max(knee, floor + 1e-3)
+    t = np.clip((alpha - floor) / (knee - floor), 0.0, 1.0)
+    t = t * t * (3.0 - 2.0 * t)
+    return np.where(alpha < floor, 0.0, alpha * t).astype(np.float32)
+
+
+def blend_layer(bg: np.ndarray, fg: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+    """Alpha-blend fg over bg; pixels with alpha == 0 keep bg bit-exact."""
+    a = alpha[..., None]
+    out = bg * (1.0 - a) + fg * a
+    zero = alpha <= 0.0
+    out[zero] = bg[zero]
+    return out
+
+
+def to_u8(frame: np.ndarray) -> np.ndarray:
+    """Round (not truncate) to uint8 so untouched plate values survive."""
+    return np.clip(np.rint(frame), 0, 255).astype(np.uint8)
+
+
 def despill(frame: np.ndarray, amount: float) -> np.ndarray:
     """Pull spilled green back toward the max of red and blue."""
     out = frame.copy()
@@ -142,7 +181,7 @@ def write_video(path: Path, frames: list[np.ndarray], fps: int) -> None:
     )
     assert proc.stdin is not None
     for frame in frames:
-        proc.stdin.write(np.clip(frame, 0, 255).astype(np.uint8).tobytes())
+        proc.stdin.write(to_u8(frame).tobytes())
     proc.stdin.close()
     rc = proc.wait()
     if rc != 0:
@@ -166,6 +205,13 @@ def main() -> int:
     ap.add_argument("--choke", type=int, default=3, help="erode the alpha, in px, to trim a green fringe")
     ap.add_argument("--despill", type=float, default=10, help="how far green may exceed max(r,b) after despill")
     ap.add_argument("--blur", type=int, default=3, help="alpha blur after the choke")
+    ap.add_argument(
+        "--alpha-floor",
+        type=float,
+        default=0.015,
+        help="post-blur noise floor: alpha below this becomes exactly 0 (smoothstep ramp up to 0.12); 0 disables",
+    )
+    ap.add_argument("--frames-dir", help="also save the lossless pre-encode composite frames here as PNG (for check_matte_leak.py)")
     ap.add_argument(
         "--protect",
         action="append",
@@ -201,18 +247,37 @@ def main() -> int:
     out_frames = []
     for i in range(n):
         if bg_frames is not None:
-            bg = bg_frames[i]
+            bg = bg_frames[i].copy()
+            bg_u8 = to_u8(bg_frames[i])
             if hole is not None:
-                bg = bg * (1.0 - hole[..., None]) + plate * hole[..., None]
+                bg = blend_layer(bg, plate, hole)
+                bg_u8 = None  # background is a blend; "untouched" then means unchanged background
         else:
             bg = plate.copy()
+            bg_u8 = to_u8(plate)
         _, alpha = chroma_alpha(resized[i], args.key_minus, args.key_range, args.choke, args.blur)
+        alpha = crunch_alpha(alpha, args.alpha_floor)
         fg = despill(resized[i], args.despill)
         a = alpha.copy()
         a[prot[:, args.x : args.x + cw]] = 0
         region = bg[:, args.x : args.x + cw]
-        bg[:, args.x : args.x + cw] = region * (1.0 - a[..., None]) + fg * a[..., None]
+        bg[:, args.x : args.x + cw] = blend_layer(region, fg, a)
+        if bg_u8 is not None:
+            # exact pass-through: where nothing was keyed in, restore the background's own 8-bit pixels
+            untouched = np.ones((h, w), dtype=bool)
+            sub = np.zeros((h, cw), dtype=bool)
+            sub[a <= 0.0] = True
+            untouched[:, args.x : args.x + cw] = sub
+            comp = to_u8(bg)
+            comp[untouched] = bg_u8[untouched]
+            bg = comp.astype(np.float32)
         out_frames.append(bg)
+
+    if args.frames_dir:
+        fd = Path(args.frames_dir)
+        fd.mkdir(parents=True, exist_ok=True)
+        for i, fr in enumerate(out_frames):
+            cv2.imwrite(str(fd / f"f{i:04d}.png"), to_u8(fr))
 
     out = Path(args.output)
     write_video(out, out_frames, args.fps)

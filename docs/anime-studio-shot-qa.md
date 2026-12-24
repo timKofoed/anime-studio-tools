@@ -47,6 +47,8 @@ Fixes: `docs/recipes/motion-and-effects.md`. For a composited object run `check_
 | Locomotion / foot-slip | `$PY $T/check_locomotion.py --video shots/s5.mp4 --mode run|walk|fly|zero_g --out work/qa/s5_loc` | no `AIR_RUNNING`, `FOOT_SLIP`, or `AIR_RUNNING_IN_FLIGHT`; inspect `*_locomotion_sheet.png` (equal-scale foot vs ground arrows) |
 | Auto ground-speed match | `$PY $T/match_ground_speed.py --fg run_fg.mov --bg floor.png --out shots/s5.mp4 --verify` | `--fg` MUST have a transparent alpha background or clean solid/near-solid chroma backdrop (baked-in scenes fail gracefully with exit 2 and never touch `--out`) |
 | Eye-line / gaze contact | `$PY $T/check_gaze.py --video shots/s9.mp4 --mode mutual|target|camera --out work/qa/s9_gaze` | guidelines land in eye-band (no `LOOKING_AT_CHIN` / `LOOKING_AT_HAIR`); inspect `*_gaze_sheet.png` |
+| Matte / box leak of a composite | `$PY $T/check_matte_leak.py --comp pre/ --plate plate/ [--diff-sheet d.png]` (encoded MP4: add `--allow-codec-noise`) | exit 0; failing frames listed |
+| Handheld camera wobble lockstep | `$PY $T/track_wobble.py plate.mp4 --out wobble.json --mask-bottom-frac 0.2`, then `--track wobble.json --verify-lockstep positions.json` | r(dx), r(dy) ≥ 0.95 |
 | Loudness | `ffmpeg -i final.mp4 -af ebur128=peak=true -f null -` | about −16 to −14 LUFS for online video, true peak ≤ −1 dB |
 
 `segments.json` for source_match: `{"segments": [{"start": 0, "frames": 120, "src": "assets/scene.mp4", "in": 72}], "skip": [[0, 48]]}` (skip ranges where titles or fades cover the picture). Contact sheets do NOT reveal one-frame offsets; source matching does.
@@ -74,5 +76,7 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/match_ground_speed.py` (deterministic 1:1 background speed-matcher for separated runner clips; requires a transparent RGBA background or clean solid/near-solid chroma backdrop — rejects baked-in textured scenes with exit 2 without creating or modifying `--out`)
 - `$ANIME_STUDIO/tools/check_gaze.py` (MediaPipe Face Landmarker + anime eyelash/iris detector; back-eye-corner → pupil sight-lines for `mutual`, `target`, `camera`)
 - `$ANIME_STUDIO/tools/make_gaze_guide.py` (optional separate visual-instruction reference diagram for steering eye-level staging; never use as `image_path`)
+- `$ANIME_STUDIO/tools/check_matte_leak.py` (composite vs plate: ROI perimeter diff, low-frequency step and rectangular-box detection; proves or disproves a faint box/matte leak on lossless pre-encode frames)
+- `$ANIME_STUDIO/tools/track_wobble.py` (handheld camera wobble from distant landmarks via LK flow + RANSAC affine; `--verify-lockstep` checks a composited element follows it)
 - `$ANIME_STUDIO/tools/qa_autofix.py` (mechanical fixes from a gate report, one re-assembly)
 - `$ANIME_STUDIO/tools/delivery_note.py` (delivery note from the gate report, scene and cost logs)

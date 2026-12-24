@@ -24,6 +24,7 @@ tested = {
     "check_shots.py", "transcribe_check.py",
     "animate_parts.py", "assemble_timeline.py", "audio_sync.py",
     "measure_brightness.py", "split_panels.py",
+    "check_matte_leak.py", "track_wobble.py",
 }
 files = sorted(glob.glob(os.path.join(T, "*.py")))
 for f in files:
@@ -533,6 +534,118 @@ assert mp_f is not None and face_det is not None, "face_landmarker.task failed t
 faces = cg.detect_mp_faces(frame, mp_f, face_det, "camera")
 assert isinstance(faces, list), type(faces)
 face_det.close()
+PYEOF
+
+
+run "key_composite.py: post-blur alpha crunch + exact plate pass-through outside the silhouette" "$PYC" - "$T" "$W" <<'PYEOF'
+import subprocess, sys, cv2, numpy as np
+T, W = sys.argv[1], sys.argv[2]
+rng = np.random.default_rng(5)
+H, Wd = 240, 400
+plate = np.clip(np.full((H, Wd, 3), (30, 22, 18), np.float32) + rng.normal(0, 1.5, (H, Wd, 3)), 0, 255).astype(np.uint8)
+cv2.imwrite(f"{W}/kcx_plate.png", plate)
+vw = cv2.VideoWriter(f"{W}/kcx_green.mp4", cv2.VideoWriter_fourcc(*"mp4v"), 24, (320, 240))
+for _ in range(4):
+    f = np.full((240, 320, 3), (25, 215, 25), np.float32)
+    cv2.circle(f, (160, 120), 45, (30, 25, 25), -1, lineType=cv2.LINE_AA)
+    vw.write(np.clip(f, 0, 255).astype(np.uint8))
+vw.release()
+# keyed layer occupies x=40..360 only, so a residual-alpha tint would show as a rectangle there
+for floor, tag in (("0.015", "crunch"), ("0", "nofloor")):
+    r = subprocess.run([sys.executable, f"{T}/key_composite.py", "--plate", f"{W}/kcx_plate.png", "--i2v", f"{W}/kcx_green.mp4",
+                        "-o", f"{W}/kcx_{tag}.mp4", "--x", "40", "--width", "320", "--alpha-floor", floor,
+                        "--frames-dir", f"{W}/kcx_{tag}"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+c = cv2.imread(f"{W}/kcx_crunch/f0000.png").astype(int)
+d = np.abs(c - plate.astype(int)).max(axis=2)
+ys, xs = np.where(d > 0)
+assert len(xs) > 0, "nothing composited"
+# the silhouette is the dark circle around (200,120) radius ~45 in plate coords; changes must stay near it
+assert xs.min() >= 140 and xs.max() <= 260 and ys.min() >= 60 and ys.max() <= 180, (xs.min(), xs.max(), ys.min(), ys.max())
+# outside the keyed layer and in the layer background: bit-exact plate
+assert d[:, :40].max() == 0 and d[:, 360:].max() == 0
+bg = np.ones((H, Wd), bool); bg[60:180, 140:260] = False
+assert d[bg].max() == 0, d[bg].max()
+# the subject itself is still composited
+assert d[120, 200] > 3, d[120, 200]
+# rounding, not truncation: to_u8 rounds
+sys.path.insert(0, T)
+import key_composite as kc
+assert kc.to_u8(np.array([[10.6, 10.4]], np.float32)).tolist() == [[11, 10]]
+a = kc.crunch_alpha(np.array([[0.0, 0.01, 0.07, 1.0]], np.float32), 0.015)
+assert a[0, 0] == 0 and a[0, 1] == 0 and 0 < a[0, 2] < 0.07 and a[0, 3] == 1.0, a
+PYEOF
+
+run "check_matte_leak.py: clean composite PASS, subtle dark box leak FAIL, JSON + exit codes" "$PYC" - "$T" "$W" <<'PYEOF'
+import json, os, subprocess, sys, cv2, numpy as np
+T, W = sys.argv[1], sys.argv[2]
+rng = np.random.default_rng(1)
+for sub in ("ml_plate", "ml_clean", "ml_leak"):
+    os.makedirs(f"{W}/{sub}", exist_ok=True)
+for i in range(6):
+    p = np.clip(np.full((240, 400, 3), (30, 22, 18), np.float32) + rng.normal(0, 2, (240, 400, 3)), 0, 255).astype(np.uint8)
+    c = p.copy(); cv2.circle(c, (200, 120), 40, (60, 60, 200), -1, lineType=cv2.LINE_AA)
+    l = c.astype(np.int16); l[50:190, 120:280] -= 3  # subtle dark rectangular box around the element
+    cv2.imwrite(f"{W}/ml_plate/f{i:04d}.png", p)
+    cv2.imwrite(f"{W}/ml_clean/f{i:04d}.png", c)
+    cv2.imwrite(f"{W}/ml_leak/f{i:04d}.png", np.clip(l, 0, 255).astype(np.uint8))
+def run(*a):
+    return subprocess.run([sys.executable, f"{T}/check_matte_leak.py", *a], capture_output=True, text=True)
+ok = run("--comp", f"{W}/ml_clean", "--plate", f"{W}/ml_plate", "--json", f"{W}/ml_ok.json", "--diff-sheet", f"{W}/ml_ok.png")
+assert ok.returncode == 0, (ok.returncode, ok.stdout, ok.stderr)
+j = json.load(open(f"{W}/ml_ok.json"))
+assert j["result"] == "PASS" and len(j["frames_checked"]) == 6 and os.path.getsize(f"{W}/ml_ok.png") > 0, j
+bad = run("--comp", f"{W}/ml_leak", "--plate", f"{W}/ml_plate", "--frames", "1,4", "--json", f"{W}/ml_bad.json")
+assert bad.returncode == 1, (bad.returncode, bad.stdout, bad.stderr)
+jb = json.load(open(f"{W}/ml_bad.json"))
+assert jb["result"] == "FAIL" and [f["frame"] for f in jb["failing"]] == [1, 4], jb
+assert all("rectangular box" in " ".join(f["reasons"]) for f in jb["failing"]), jb["failing"]
+assert "failing frames: [1, 4]" in bad.stdout, bad.stdout
+# a solid rectangular object is content, not a leak
+r = cv2.imread(f"{W}/ml_plate/f0000.png"); rr = r.copy(); rr[60:180, 100:300] = (60, 60, 200)
+os.makedirs(f"{W}/ml_rect", exist_ok=True); cv2.imwrite(f"{W}/ml_rect/f0000.png", rr)
+rect = run("--comp", f"{W}/ml_rect", "--plate", f"{W}/ml_plate")
+assert rect.returncode == 0, (rect.returncode, rect.stdout)
+PYEOF
+
+run "track_wobble.py: recovers synthetic wobble (<0.3 px) + --verify-lockstep PASS/FAIL" "$PYC" - "$T" "$W" <<'PYEOF'
+import json, subprocess, sys, cv2, numpy as np
+T, W = sys.argv[1], sys.argv[2]
+rng = np.random.default_rng(7)
+H, Wd, N, fps = 360, 640, 90, 30
+world = cv2.GaussianBlur(rng.integers(0, 255, (H + 200, Wd + 200, 3)).astype(np.uint8), (0, 0), 2.0)
+for _ in range(250):
+    cv2.circle(world, (int(rng.integers(0, Wd + 200)), int(rng.integers(0, H + 200))), int(rng.integers(3, 14)), tuple(int(v) for v in rng.integers(0, 255, 3)), -1)
+t = np.arange(N) / fps
+sx = 3.0 * np.sin(2 * np.pi * 1.9 * t) + 0.8 * np.sin(2 * np.pi * 3.7 * t + 1)
+sy = 6.0 * np.sin(2 * np.pi * 1.9 * t + 0.4) + 1.5 * np.sin(2 * np.pi * 3.8 * t)
+vw = cv2.VideoWriter(f"{W}/tw.mp4", cv2.VideoWriter_fourcc(*"mp4v"), fps, (Wd, H))
+for i in range(N):
+    vw.write(cv2.warpAffine(world, np.float32([[1, 0, 100 - sx[i]], [0, 1, 100 - sy[i]]]), (Wd, H), flags=cv2.INTER_LINEAR))
+vw.release()
+r = subprocess.run([sys.executable, f"{T}/track_wobble.py", f"{W}/tw.mp4", "--out", f"{W}/tw.json", "--plot", f"{W}/tw.png"], capture_output=True, text=True)
+assert r.returncode == 0, (r.stdout, r.stderr)
+tr = json.load(open(f"{W}/tw.json"))
+cx, cy = np.array(tr["cum_dx"]), np.array(tr["cum_dy"])
+# content shift sign: compare with the sign that matches; magnitude must be sub-pixel
+ex = min(np.sqrt(np.mean((cx - (sx - sx[0])) ** 2)), np.sqrt(np.mean((cx + (sx - sx[0])) ** 2)))
+ey = min(np.sqrt(np.mean((cy - (sy - sy[0])) ** 2)), np.sqrt(np.mean((cy + (sy - sy[0])) ** 2)))
+assert ex < 0.3 and ey < 0.3, (ex, ey)
+assert abs(np.corrcoef(cx, sx)[0, 1]) > 0.98 and abs(np.corrcoef(cy, sy)[0, 1]) > 0.98
+assert len(tr["bob_dy"]) == N and tr["stats"]["median_inliers"] > 50
+wx = 100 + 6.0 * t; wy = 80 + 9.0 * t
+def dump(name, fx, fy):
+    json.dump([{"frame": i, "px": float(fx(i)), "py": float(fy(i)), "wx": float(wx[i]), "wy": float(wy[i])} for i in range(N)], open(f"{W}/{name}", "w"))
+dump("tw_lock.json", lambda i: wx[i] + cx[i], lambda i: wy[i] + cy[i])
+dump("tw_stuck.json", lambda i: wx[i], lambda i: wy[i])
+def verify(name):
+    return subprocess.run([sys.executable, f"{T}/track_wobble.py", "--track", f"{W}/tw.json", "--verify-lockstep", f"{W}/{name}", "--json", f"{W}/{name}.rep"], capture_output=True, text=True)
+ok = verify("tw_lock.json")
+assert ok.returncode == 0, (ok.returncode, ok.stdout, ok.stderr)
+rep = json.load(open(f"{W}/tw_lock.json.rep"))
+assert rep["result"] == "PASS" and rep["r_dx"] > 0.98 and rep["r_dy"] > 0.98, rep
+bad = verify("tw_stuck.json")
+assert bad.returncode == 1 and json.load(open(f"{W}/tw_stuck.json.rep"))["result"] == "FAIL", (bad.returncode, bad.stdout)
 PYEOF
 
 rm -rf "$W"

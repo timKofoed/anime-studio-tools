@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (matte-leak QA & handheld wobble tracker)
+
+- `key_composite.py`: add a post-blur alpha noise-floor crunch (`--alpha-floor`, default `0.015`, smoothstep ramp up to `0.12`) so edge feathering cannot spread tiny residual alpha back into the keyed background and tint its rectangle on dark plates; keep pixels with `alpha == 0` as exact copies of the background, round (not truncate) the 8-bit output, and add `--frames-dir` to save lossless pre-encode PNG frames for `check_matte_leak.py`.
+- `check_matte_leak.py` (new): deterministic composite-vs-plate check. Auto-detects the changed ROI, skips perimeter sides clipped by frame borders, reports raw perimeter max/mean diff, the signed low-frequency perimeter step and outside-ROI diff, and detects faint rectangular box leaks from straight axis-aligned step edges (solid rectangular objects are not flagged). `--allow-codec-noise` for encoded MP4s, `--diff-sheet` writes a x10 diff strip, `--json` writes the report; exit 0 PASS, 1 FAIL with the failing frames listed.
+- `track_wobble.py` (new): handheld camera wobble track from static landmarks (forward-backward Lucas-Kanade flow + RANSAC partial affine), with `--mask-bottom-frac`, `--mask-top-frac` and `--mask-box` to exclude close foreground parallax; JSON track (`dx`, `dy`, `dtheta`, cumulative values, inliers, residuals, walking-bob component) and `--plot`. `--verify-lockstep positions.json` checks that a composited element follows the camera (Pearson r, `--min-corr` default `0.95`, exit 1 below).
+- Docs: lossless plate frames (never intermediate `.jpg`) for compositing, run `check_matte_leak.py` on pre-encode frames before trusting a review report of a box artifact, and `track_wobble.py` for handheld footage (`anime-studio-animate-still-parts`, `anime-studio-shot-qa`, recipe `object-compositing`).
+- `smoke_test.sh`: add offline functional tests for the alpha crunch and exact pass-through, `check_matte_leak.py` PASS/FAIL (including a solid rectangular object that must pass) and `track_wobble.py` recovery + lockstep PASS/FAIL (47/47 PASS).
+
 ## Unreleased (P2 resilience, MediaPipe tests & diagnostic report refresh)
 
 - `animate_parts.py`: store per-element `ember_states` keyed by element index (preventing multi-ember overwrite), drive a loop-safe ambient pulse when `glow` is used without `fire`, and automatically pad odd panel dimensions to even sizes for `libx264` `yuv420p`.

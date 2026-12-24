@@ -83,3 +83,9 @@ Every report has the same shape:
 
 ## When to use which (summary)
 For the decision between in-scene compositing and a cut to a tracking flight shot, see the decision rule at the top of motion-and-effects.md.
+
+## Compositing onto live or rendered footage
+- Decode or pipe the plate as lossless frames (PNG), never intermediate `.jpg`: JPEG blocking changes background pixels and hides or mimics faint matte leaks.
+- Save the lossless pre-encode composite frames and run `$PY $T/check_matte_leak.py --comp pre/ --plate plate/ --diff-sheet leak.png`. It exits 1 and lists the frames where a faint rectangle, seam or alpha bleed changed the background. Do this before spending time on a video-review report of a "dark box": low-light compression blocking around a dark silhouette can look like one.
+- After any alpha blur, zero residual alpha below a small floor (`key_composite.py --alpha-floor`, default 0.015) so feathering does not tint the keyed layer's rectangle.
+- Handheld or walking footage: `$PY $T/track_wobble.py plate.mp4 --out wobble.json --mask-bottom-frac 0.2` tracks the camera from distant landmarks; offset the element by the cumulative track, then check `--verify-lockstep positions.json` (r ≥ 0.95).
