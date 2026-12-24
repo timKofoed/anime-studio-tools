@@ -41,12 +41,14 @@ def read_frames(path: str) -> list[np.ndarray]:
     if not cap.isOpened():
         raise FileNotFoundError(path)
     frames: list[np.ndarray] = []
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        frames.append(frame.astype(np.float32))
-    cap.release()
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            frames.append(frame.astype(np.float32))
+    finally:
+        cap.release()
     if not frames:
         raise ValueError(f"no frames in {path}")
     return frames
@@ -73,7 +75,7 @@ def chroma_alpha(
     choke: int,
     blur: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (despilled BGR frame, alpha 0..1). Green is the key colour."""
+    """Return (BGR frame copy, alpha 0..1). Green is the key colour."""
     out = frame.copy()
     b, g, r = out[:, :, 0], out[:, :, 1], out[:, :, 2]
     key = np.clip((g - np.maximum(r, b) - key_minus) / key_range, 0, 1)
@@ -204,8 +206,8 @@ def main() -> int:
                 bg = bg * (1.0 - hole[..., None]) + plate * hole[..., None]
         else:
             bg = plate.copy()
+        _, alpha = chroma_alpha(resized[i], args.key_minus, args.key_range, args.choke, args.blur)
         fg = despill(resized[i], args.despill)
-        _, alpha = chroma_alpha(fg, args.key_minus, args.key_range, args.choke, args.blur)
         a = alpha.copy()
         a[prot[:, args.x : args.x + cw]] = 0
         region = bg[:, args.x : args.x + cw]

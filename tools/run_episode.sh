@@ -35,7 +35,16 @@ while [ $# -gt 0 ]; do case "$1" in
   -h|--help) usage; exit 0;; *) echo "unknown option $1" >&2; exit 1;; esac; shift; done
 STEPS=(validate refs prompts clips shots tts lipsync scene0 rough spot sfx scene cut autofix note)
 if [ $LIST = 1 ]; then printf '%s\n' "${STEPS[@]}"; exit 0; fi
-HERE=$(cd "$(dirname "$0")" && pwd); PY=${PYTHON:-python3}
+HERE=$(cd "$(dirname "$0")" && pwd)
+if [ -n "${PYTHON:-}" ]; then
+  PY=$PYTHON
+elif [ -n "${ANIME_STUDIO:-}" ] && [ -x "$ANIME_STUDIO/envs/core/bin/python" ]; then
+  PY="$ANIME_STUDIO/envs/core/bin/python"
+elif [ -x "$HERE/../envs/core/bin/python" ]; then
+  PY="$HERE/../envs/core/bin/python"
+else
+  PY=python3
+fi
 tool() { for d in "$HERE" "$HERE/../../anime-studio-shot-qa/scripts" "$HERE/../../anime-studio-comic-page-to-anime-scene/scripts"; do
            [ -f "$d/$1" ] && { echo "$d/$1"; return; }; done; echo "missing tool $1" >&2; exit 1; }
 SL="$P/shotlist.json"; [ -f "$SL" ] || { echo "no $SL" >&2; exit 1; }
@@ -49,8 +58,14 @@ d[step] = {"status": status, "rc": rc, "seconds": round(secs, 1), "at": time.str
 json.dump(d, open(p, "w"), indent=1)
 PYEOF
 }
-jq_() { "$PY" -c "import json,sys; d=json.load(open('$SL')); v=eval(sys.argv[1]); print('' if v is None else v)" "$1"; }
-CUES=$(jq_ "(d.get('sfx') or {}).get('cues')"); DUCK=$(jq_ "(d.get('sfx') or {}).get('duck_db', 0)")
+jq_() { "$PY" -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+cur = d
+for k in sys.argv[2].split("."):
+    cur = cur.get(k) if isinstance(cur, dict) else None
+v = sys.argv[3] if cur is None and len(sys.argv) > 3 else cur
+print("" if v is None else v)' "$SL" "$1" "${2-}"; }
+CUES=$(jq_ "sfx.cues"); DUCK=$(jq_ "sfx.duck_db" 0)
 FINAL=renders/$NAME.mp4; WORST=0
 run_step() {
   case $1 in
@@ -98,8 +113,8 @@ for s in "${STEPS[@]}"; do
   [ -n "$ONLY" ] && [ "$s" != "$ONLY" ] && continue
   if [ $FORCE = 0 ] && [ -z "$ONLY" ] && [ -f "work/stamps/$s.done" ]; then echo "[skip] $s (done; --from $s to redo)"; continue; fi
   if [ $DRY = 1 ]; then echo "[would run] $s"; continue; fi
-  echo "[run ] $s"; t0=$(date +%s.%N); run_step "$s" > "work/$s.log" 2>&1; rc=$?; t1=$(date +%s.%N)
-  secs=$("$PY" -c "print($t1-$t0)"); tail -n 4 "work/$s.log" | sed 's/^/       /'
+  echo "[run ] $s"; t0=$("$PY" -c "import time; print(time.time())"); run_step "$s" > "work/$s.log" 2>&1; rc=$?; t1=$("$PY" -c "import time; print(time.time())")
+  secs=$("$PY" -c "import sys; print(float(sys.argv[2])-float(sys.argv[1]))" "$t0" "$t1"); tail -n 4 "work/$s.log" | sed 's/^/       /'
   case $rc in
     0) prog "$s" done 0 "$secs"; touch "work/stamps/$s.done"; echo "[ ok ] $s (${secs%.*} s)";;
     2) prog "$s" review 2 "$secs"; touch "work/stamps/$s.done"; WORST=2; echo "[rvw ] $s: review items (see work/$s.log)";;
