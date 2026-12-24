@@ -18,17 +18,18 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__)); PY = sys.executable
 
-def word_check(wav, text, model="small"):
+def word_check(wav, text, model="small", language="en"):
     sys.path.insert(0, HERE); import transcribe_check as tc
     from pathlib import Path
     a = tc.load_audio(Path(wav)); a = np.concatenate([np.zeros(int(0.4 * 16000), a.dtype), a])
-    segs = tc.transcribe(a, model, "en"); heard = " ".join(s["text"] for s in segs).strip()
+    segs = tc.transcribe(a, model, language); heard = " ".join(s["text"] for s in segs).strip()
     return tc.coverage(text, heard), heard
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("--shotlist", required=True); ap.add_argument("--takes", default="takes"); ap.add_argument("--only", default="")
     ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--min-coverage", type=float, default=0.8)
+    ap.add_argument("--language", default="en", help="Whisper language code or 'auto' (overridden by line/character/shotlist 'language')")
     a = ap.parse_args()
     sys.path.insert(0, HERE); import shotlist as SL
     d = SL.load(a.shotlist); only = set(x for x in a.only.split(",") if x); rows = []; bad = 0
@@ -49,7 +50,8 @@ def main():
             for pre, post in ((0.05, 0.15), (0.25, 0.35)):
                 r = subprocess.run([PY, os.path.join(HERE, "prep_line.py"), src, dst, "--pre", str(pre), "--post", str(post)], capture_output=True, text=True)
                 if r.returncode: row["tries"].append({"take": tk, "error": r.stderr[-200:]}); break
-                cov, heard = word_check(dst, text); row["tries"].append({"take": tk, "pre": pre, "post": post, "coverage": round(cov, 2), "heard": heard})
+                lang = v.get("language") or ch.get("language") or d.get("language") or a.language
+                cov, heard = word_check(dst, text, language=lang); row["tries"].append({"take": tk, "pre": pre, "post": post, "coverage": round(cov, 2), "heard": heard})
                 if cov >= a.min_coverage: row.update(ok=True, take=tk, coverage=round(cov, 2)); break
             if row["ok"]: break
         if not row["ok"]:

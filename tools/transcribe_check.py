@@ -15,6 +15,7 @@ import json
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -44,18 +45,32 @@ def load_audio(path: Path, rate: int = 16000):
 
 
 def normalise(text: str) -> str:
-    text = text.lower()
+    text = unicodedata.normalize("NFC", text).lower()
     text = text.replace("…", "...").replace("’", "'").replace("‘", "'")
-    text = re.sub(r"[^a-z0-9' ]+", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"[^\w']+|_+", " ", text)
+    words = [w.strip("'") for w in text.split()]
+    return " ".join(w for w in words if w)
+
+
+def _lcs_len(a: list[str], b: list[str]) -> int:
+    if not a or not b:
+        return 0
+    prev = [0] * (len(b) + 1)
+    for wa in a:
+        curr = [0] * (len(b) + 1)
+        for j, wb in enumerate(b, 1):
+            curr[j] = prev[j - 1] + 1 if wa == wb else (curr[j - 1] if curr[j - 1] >= prev[j] else prev[j])
+        prev = curr
+    return prev[-1]
 
 
 def coverage(expected: str, heard: str) -> float:
+    """Order- and multiplicity-aware word coverage (LCS / len(expected))."""
     exp_words = [w for w in normalise(expected).split() if w]
-    heard_set = set(normalise(heard).split())
     if not exp_words:
         return 1.0
-    return sum(1 for w in exp_words if w in heard_set) / len(exp_words)
+    heard_words = [w for w in normalise(heard).split() if w]
+    return _lcs_len(exp_words, heard_words) / len(exp_words)
 
 
 def shot_windows(config: dict[str, Any]) -> list[dict[str, Any]]:
@@ -79,7 +94,7 @@ def shot_windows(config: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def transcribe(audio, model_name: str, language: str):
+def transcribe(audio, model_name: str, language: str | None = "en"):
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
@@ -89,7 +104,8 @@ def transcribe(audio, model_name: str, language: str):
         ) from exc
 
     model = WhisperModel(model_name, device="cpu", compute_type="int8")
-    segments, _info = model.transcribe(audio, language=language, word_timestamps=True)
+    lang = None if not language or language.lower() == "auto" else language
+    segments, _info = model.transcribe(audio, language=lang, word_timestamps=True)
     return [
         {"start": float(seg.start), "end": float(seg.end), "text": seg.text.strip(),
          "words": [{"start": float(w.start), "end": float(w.end), "text": w.word.strip()}
@@ -118,7 +134,7 @@ def main() -> int:
     parser.add_argument("video", type=Path)
     parser.add_argument("--config", type=Path, help="scene JSON with expected lines")
     parser.add_argument("--model", default="small")
-    parser.add_argument("--language", default="en")
+    parser.add_argument("--language", default="en", help="Whisper language code or 'auto' (default: en)")
     parser.add_argument("--threshold", type=float, default=0.7, help="word coverage for a HIT")
     args = parser.parse_args()
     if not args.video.is_file():

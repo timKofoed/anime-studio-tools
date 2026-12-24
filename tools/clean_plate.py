@@ -15,6 +15,7 @@ https://github.com/enesmsahin/simple-lama-inpainting/releases/download/v0.1.0/bi
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -27,6 +28,42 @@ LAMA_URL = (
     "https://github.com/enesmsahin/simple-lama-inpainting/"
     "releases/download/v0.1.0/big-lama.pt"
 )
+
+
+def resolve_model_path(explicit: str | None = None) -> tuple[Path, list[Path]]:
+    """Resolve big-lama.pt from explicit path or standard anime-studio locations."""
+    if explicit:
+        p = Path(explicit)
+        return p, [p]
+    candidates: list[Path] = []
+    env_root = os.environ.get("ANIME_STUDIO")
+    if env_root:
+        candidates.append(Path(env_root) / "models" / "big-lama.pt")
+    candidates.append(Path(__file__).resolve().parent.parent / "models" / "big-lama.pt")
+    candidates.append(Path("/workspace/anime-studio/models/big-lama.pt"))
+    candidates.append(Path("big-lama.pt"))
+    for c in candidates:
+        if c.is_file():
+            return c, candidates
+    return candidates[0], candidates
+
+
+def blend_plate(
+    src: np.ndarray,
+    inpainted: np.ndarray,
+    mask: np.ndarray,
+    feather: int = 5,
+) -> np.ndarray:
+    """Blend inpainted pixels into src using a feathered (or hard when feather<=0) mask."""
+    alpha = (mask >= 128).astype(np.float32)
+    if feather > 0:
+        import cv2
+
+        k = feather * 2 + 1
+        alpha = cv2.GaussianBlur(alpha, (k, k), 0)
+    a = alpha[:, :, np.newaxis]
+    blended = inpainted.astype(np.float32) * a + src.astype(np.float32) * (1.0 - a)
+    return np.clip(np.round(blended), 0, 255).astype(np.uint8)
 
 
 def pick_device(name: str | None) -> torch.device:
@@ -106,18 +143,25 @@ def main() -> int:
     ap.add_argument("--dilate", type=int, default=25, help="mask dilation in px (default: 25)")
     ap.add_argument(
         "--model",
-        default="big-lama.pt",
-        help="path to big-lama.pt (TorchScript)",
+        default=None,
+        help="path to big-lama.pt (default: $ANIME_STUDIO/models/big-lama.pt, <script>/../models/big-lama.pt, /workspace/anime-studio/models/big-lama.pt, ./big-lama.pt)",
+    )
+    ap.add_argument(
+        "--feather",
+        type=int,
+        default=5,
+        help="boundary feather radius in px for blending inpainted hole (0 for hard edge; default: 5)",
     )
     ap.add_argument("--add-box", action="append", default=[], metavar="X1,Y1,X2,Y2",
                     help="also fill this box (speech bubbles, captions); repeatable")
     ap.add_argument("--device", help="cpu, mps, or cuda (default: mps if present, else cpu)")
     args = ap.parse_args()
 
-    model_path = Path(args.model)
+    model_path, searched = resolve_model_path(args.model)
     if not model_path.is_file():
+        tried = "\n  ".join(str(p) for p in searched)
         print(
-            f"LaMa weight not found: {model_path}\nDownload it from:\n  {LAMA_URL}",
+            f"LaMa weight not found (tried:\n  {tried})\nDownload it from:\n  {LAMA_URL}",
             file=sys.stderr,
         )
         return 2
@@ -146,9 +190,7 @@ def main() -> int:
     # image and can shift those pixels slightly; the plate should only change
     # where something was removed.
     src = np.array(image)
-    out = np.array(plate)
-    keep = mask < 128
-    out[keep] = src[keep]
+    out = blend_plate(src, np.array(plate), mask, feather=args.feather)
     plate = Image.fromarray(out, mode="RGB")
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
