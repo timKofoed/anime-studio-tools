@@ -76,18 +76,21 @@ def get(i):
         fa, fb = fb, f; cur += 1
     return fb if fa is None else fb
 w = Writer(a.out, info["width"], info["height"], a.fps, a.crf)
-for p in pos:                             # pos is non-decreasing: stream, never hold the clip in memory
-    if a.method == "blend":
-        lo = int(np.floor(p)); fr = p - lo
-        get(min(lo + 1, nsrc - 1))        # now fb = frame lo+1 (or last), fa = frame lo
-        if cur == lo + 1 and fr > 0.02 and fa is not None:
-            w.write(cv2.addWeighted(fa, 1 - fr, fb, fr, 0))
+try:
+    for p in pos:                         # pos is non-decreasing: stream, never hold the clip in memory
+        if a.method == "blend":
+            lo = int(np.floor(p)); fr = p - lo
+            get(min(lo + 1, nsrc - 1))    # now fb = frame lo+1 (or last), fa = frame lo
+            if cur == lo + 1 and fr > 0.02 and fa is not None:
+                w.write(cv2.addWeighted(fa, 1 - fr, fb, fr, 0))
+            else:
+                w.write(fb if fr > 0.5 or fa is None else fa)
         else:
-            w.write(fb if fr > 0.5 or fa is None else fa)
-    else:
-        w.write(get(int(round(p))))
+            w.write(get(int(round(p))))
+finally:
+    cap.release()
 w.close()
-rates = [round((ks[i + 1] - ks[i]) / (ko[i + 1] - ko[i]), 2) for i in range(len(ko) - 1)]
+rates = [round((ks[i + 1] - ks[i]) / (ko[i + 1] - ko[i]), 2) if ko[i + 1] > ko[i] else 1.0 for i in range(len(ko) - 1)]
 plan = {"method": a.method, "clip": a.clip, "out": a.out, "frames": nout, "duration": round(nout / a.fps, 3),
         "audio_offset": round(A, 3), "knots_out": [round(x, 3) for x in ko], "knots_src": [round(x, 3) for x in ks],
         "rates": rates, "src_used_end": round(ks[-1], 3), "src_duration": round(src_dur, 3)}

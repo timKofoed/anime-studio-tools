@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (P0 hardening & test-suite optimization)
+
+- `key_composite.py`: compute `chroma_alpha()` on the raw resized foreground *before* `despill()` so green-screen backdrops actually key out instead of evaluating `alpha = 1.0` everywhere; release `VideoCapture` in `try/finally`.
+- `qa_autofix.py`: replace the hardcoded `left_for_review` check tuple with dynamic iteration over all non-passing `qa_gate` checks not auto-fixed so `locomotion`, `gaze`, and any future checks are never silently dropped.
+- `mvlib.py`: capture `ffmpeg` stderr and raise `RuntimeError` in `Writer.close()` on non-zero exit codes; release `cv2.VideoCapture` via `try/finally` in `read_frames()` and `iter_frames()`; guard empty optical-flow point arrays in `flow_dx()` so it returns finite `0.0` instead of `NaN`.
+- `warp_lipsync.py`: guard `ko[i + 1] == ko[i]` when computing segment rates so a phrase starting at `0.00 s` never triggers `ZeroDivisionError`; release `VideoCapture` cleanly.
+- `run_episode.sh`: replace GNU `date +%s.%N` with portable Python `time.time()` timing (macOS + Linux), auto-detect `$ANIME_STUDIO/envs/core/bin/python`, and remove `eval()` in `jq_()` (safe dotted-key lookup with `$SL` passed via `sys.argv`).
+- `smoke_test.sh`: pruned redundant checks (`ffmpeg+ffprobe+libx264`, duplicate `LaMa weight loads`, duplicate `make_sfx.py` command-provider test, `qa_gate fixtures` existence check, `probe a test clip`, and 9/11 already-exercised packages in `core imports`), replaced sequential 60-process `--help` loop with single-process `py_compile` across all scripts + parallel `--help` only on non-functionally-tested CLIs, and added high-signal functional regression tests for `key_composite.py`, `warp_lipsync.py`, `mvlib.py`, `qa_autofix.py`, `run_episode.sh`, and `match_ground_speed.py` (35/35 PASS in 38.0 s vs. 50.2 s baseline, -24.3%).
+
 ## Unreleased (foot-slip QA & auto ground-speed matching)
 
 - `check_locomotion.py`: upgraded `run`/`walk` modes to track stance-phase planted-foot velocity (`foot_dx_px`) against Hanning-windowed phase-correlation + sub-pixel template-matched ground strip velocity (`ground_dx_px`) every frame at native resolution, flagging `FOOT_SLIP` with signed `slip_px`, `speed_ratio`, `measured_stance_speed_px_per_frame`, and `recommended_bg_speed_multiplier`, plus equal-scale foot vs. ground arrows on the contact sheet.

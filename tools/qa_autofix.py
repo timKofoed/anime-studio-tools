@@ -107,12 +107,21 @@ def main():
             c = copy.deepcopy(s["cfg"]); c["voice"]["offset"] = round(float(c["voice"].get("offset", 0)) + off, 3)
             if not voice_fits(c, int(c["frames"]), fps, root) or c["voice"]["offset"] < 0: note("sync", it, "nudged voice would not fit"); continue
             applied.append({"fix": f"{s['id']} voice offset {s['cfg']['voice'].get('offset', 0)} -> {c['voice']['offset']}", "for": it["reason"]}); s["cfg"]["voice"] = c["voice"]
-    for k in ("black", "duplicates", "picture_pops", "silent_gaps", "sfx", "sfx_picture", "transcript", "viseme", "composite", "length"):
-        for it in C.get(k, {}).get("items", []): note(k, it, "needs a person (see the reason)")
+    handled = {"audio_pops", "frozen", "loudness"}
+    if os.path.isfile(fp):
+        handled.add("sync")
     for k, ch in C.items():
-        if k in ("loudness",):
+        if k == "loudness":
             for it in ch.get("items", []):
                 if "true peak" not in it.get("reason", ""): note(k, it, "loudness target: set master_gain_db by hand")
+            continue
+        if k in handled:
+            continue
+        items = ch.get("items") or []
+        if items:
+            for it in items: note(k, it, "needs a person (see the reason)")
+        elif ch.get("status") not in (None, "pass", "ok", "skip"):
+            note(k, {"reason": ch.get("summary") or f"{k}: {ch.get('status')}"}, "needs a person (see the reason)")
     json.dump(new, open(a.out, "w"), indent=1); json.dump({"scene": a.scene, "qa": a.qa, "out": a.out, "applied": applied, "left_for_review": left},
                                                           open(a.out + ".autofix.json", "w"), indent=1)
     print(f"{len(applied)} fix(es) applied, {len(left)} item(s) left for review -> {a.out}")

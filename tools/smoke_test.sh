@@ -1,33 +1,110 @@
 #!/usr/bin/env bash
 # Quick check that the tools, venvs and weights work. Prints PASS/FAIL per step; exit 1 on any FAIL.
 set -uo pipefail
-R=${ANIME_STUDIO:-/workspace/anime-studio}; T="$R/tools"; PYC="$R/envs/core/bin/python"
+R=${ANIME_STUDIO:-/workspace/anime-studio}; T=${TOOLS_DIR:-"$R/tools"}; PYC="$R/envs/core/bin/python"
 export PATH="$HOME/bin:$PATH"
 W=$(mktemp -d); fail=0
 ok() { echo "PASS  $1"; }; bad() { echo "FAIL  $1"; fail=1; }
 run() { local name=$1; shift; if "$@" >"$W/log" 2>&1; then ok "$name"; else bad "$name"; tail -5 "$W/log"; fi; }
-run "ffmpeg+ffprobe+libx264" bash -c 'ffprobe -version >/dev/null && [[ "$(ffmpeg -hide_banner -encoders)" == *libx264* ]]'
+
+# Environment capabilities not exercised by the offline functional tests below
 run "ffmpeg filters (minterpolate, sidechaincompress, loudnorm, ebur128)" bash -c 'f=$(ffmpeg -hide_banner -filters); [[ "$f" == *" drawtext "* ]] || echo "note: no drawtext (static builds); qa_sheet.sh labels off, use sheet_frames.py"; for x in minterpolate sidechaincompress loudnorm ebur128; do [[ "$f" == *" $x "* ]] || { echo missing $x; exit 1; }; done'
-run "core imports" "$PYC" -c 'import cv2, numpy, scipy, PIL, rembg, torch, librosa, soundfile, faster_whisper, requests, mediapipe'
-for s in "$T"/*.py; do
-  case "$(basename "$s")" in mvlib.py|_vq.py|audiolib.py|el_api.py|extract_tools.py|analyze_song.py|objpath.py) continue;; esac
-  "$PYC" "$s" --help >"$W/h" 2>&1 || bad "--help $(basename "$s")"
-done; ok "--help on every tool (failures listed above)"
-ffmpeg -v error -f lavfi -i "testsrc2=s=640x360:r=24:d=2" -f lavfi -i "sine=f=440:d=2" -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac "$W/t.mp4"
-run "probe a test clip" "$PYC" -c "import sys; sys.path.insert(0,'$T'); from mvlib import probe; p=probe('$W/t.mp4'); assert p['frames']==48, p"
+run "core imports not covered offline (librosa, requests)" "$PYC" -c 'import librosa, requests'
+run "py_compile all tools + --help on non-functionally-tested CLIs" "$PYC" - "$T" <<'PYEOF'
+import concurrent.futures, glob, os, py_compile, subprocess, sys
+T = sys.argv[1]
+libs = {"mvlib.py", "_vq.py", "audiolib.py", "el_api.py", "extract_tools.py", "analyze_song.py", "objpath.py"}
+tested = {
+    "cutout.py", "clean_plate.py", "key_composite.py", "warp_lipsync.py",
+    "key_object.py", "path_guide.py", "composite_object.py", "check_path_motion.py",
+    "check_composite.py", "qa_gate.py", "shotlist.py", "build_scene.py",
+    "spot_sfx.py", "make_sfx.py", "check_plates.py", "check_refs.py",
+    "qa_autofix.py", "assemble_scene.py", "delivery_note.py",
+    "check_locomotion.py", "check_gaze.py", "make_gaze_guide.py", "match_ground_speed.py",
+}
+files = sorted(glob.glob(os.path.join(T, "*.py")))
+for f in files:
+    py_compile.compile(f, doraise=True)
+cli_only = [f for f in files if os.path.basename(f) not in libs and os.path.basename(f) not in tested]
+def check_help(path):
+    r = subprocess.run([sys.executable, path, "--help"], capture_output=True, text=True)
+    return (os.path.basename(path), r.returncode, r.stderr.strip())
+with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+    bad = [x for x in ex.map(check_help, cli_only) if x[1] != 0]
+if bad:
+    for name, rc, err in bad:
+        print(f"--help {name} exited {rc}: {err}", file=sys.stderr)
+    sys.exit(1)
+PYEOF
+
+# Core library & downloaded model checks
+run "mvlib.py: Writer.close() raises on bad encode + flow_dx() finite on blank frames" "$PYC" - "$T" "$W" <<'PYEOF'
+import math, sys, numpy as np
+sys.path.insert(0, sys.argv[1]); W = sys.argv[2]
+from mvlib import Writer, flow_dx
+# 1. Odd dimensions fail libx264 yuv420p; Writer.close() must raise RuntimeError
+raised = False
+try:
+    w = Writer(f"{W}/odd.mp4", 63, 63, fps=24)
+    try: w.write(np.zeros((63, 63, 3), np.uint8))
+    except BrokenPipeError: pass
+    w.close()
+except RuntimeError:
+    raised = True
+assert raised, "Writer.close() did not raise RuntimeError on invalid ffmpeg encode"
+# 2. Blank / untrackable frames must yield finite 0.0 (never NaN)
+blank = [np.zeros((120, 160, 3), np.uint8) for _ in range(4)]
+dx, dy = flow_dx(blank)
+assert len(dx) == 3 and all(math.isfinite(v) and v == 0.0 for v in dx), dx
+assert len(dy) == 3 and all(math.isfinite(v) and v == 0.0 for v in dy), dy
+PYEOF
 run "anime face cascade (sync_check.py)" "$PYC" -c "import cv2; c=cv2.CascadeClassifier('$R/models/lbpcascade_animeface.xml'); assert not c.empty()"
-run "LaMa weight loads" "$PYC" -c "import torch; torch.jit.load('$R/models/big-lama.pt', map_location='cpu')"
 "$PYC" -c "import cv2,numpy as n; i=n.full((360,480,3),235,n.uint8); cv2.circle(i,(240,190),90,(40,60,200),-1); cv2.rectangle(i,(200,60),(280,110),(30,30,30),-1); cv2.imwrite('$W/panel.png',i)"
 run "BiRefNet cut-out (downloads ~1 GB on first run)" "$PYC" "$T/cutout.py" "$W/panel.png" --mask "$W/m.png" --cutout "$W/c.png"
 run "LaMa clean plate" "$PYC" "$T/clean_plate.py" "$W/panel.png" "$W/m.png" --output "$W/plate.png" --model "$R/models/big-lama.pt"
 run "faster-whisper loads (downloads the small model on first run)" "$PYC" -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')"
-printf '{"duration": 2, "cues": [{"id": "tone", "t": 0.5, "prompt": "test", "dur": 0.4, "sync": "peak"}]}' > "$W/cues.json"
-run "make_sfx.py command provider + stem (offline)" bash -c "'$PYC' '$T/make_sfx.py' gen --cues '$W/cues.json' --provider command --cmd 'ffmpeg -v error -y -f lavfi -i sine=f=660:d={seconds} {out}' && '$PYC' '$T/make_sfx.py' stem --cues '$W/cues.json' --out '$W/sfx.wav' && test -s '$W/sfx.wav'"
 if [ -x "$R/envs/song/bin/python" ]; then
   run "song venv imports" "$R/envs/song/bin/python" -c 'import demucs, stable_whisper, librosa, torch'
   run "analyze_song.py --help (song venv)" "$R/envs/song/bin/python" "$T/analyze_song.py" --help
 fi
 [ -x "$R/hf/node_modules/.bin/hyperframes" ] && run "hyperframes CLI" env PATH="$R/node22/bin:$PATH" "$R/hf/node_modules/.bin/hyperframes" --version
+
+# Chroma-key compositing & lip-sync boundary functional tests
+run "key_composite.py keys green backdrop onto plate" bash -c "'$PYC' - '$W' <<'PY'
+import sys, cv2, numpy as np
+W = sys.argv[1]
+cv2.imwrite(f'{W}/kc_plate.png', np.full((180, 320, 3), (40, 40, 220), np.uint8))  # red plate (BGR)
+vw = cv2.VideoWriter(f'{W}/kc_fg.mp4', cv2.VideoWriter_fourcc(*'mp4v'), 24, (320, 180))
+for _ in range(6):
+    f = np.full((180, 320, 3), (0, 255, 0), np.uint8)       # flat green backdrop
+    f[50:130, 110:210] = (200, 40, 40)                      # blue subject box
+    vw.write(f)
+vw.release()
+PY
+'$PYC' '$T/key_composite.py' --plate '$W/kc_plate.png' --i2v '$W/kc_fg.mp4' --output '$W/kc_out.mp4' >/dev/null && '$PYC' - '$W/kc_out.mp4' <<'PY'
+import sys, cv2
+cap = cv2.VideoCapture(sys.argv[1]); ok, f = cap.read(); cap.release()
+assert ok, 'failed to read key_composite output'
+bg_b, bg_g, bg_r = [int(x) for x in f[15, 15]]
+fg_b, fg_g, fg_r = [int(x) for x in f[90, 160]]
+assert bg_r > 180 and bg_g < 80 and bg_b < 80, f'green backdrop did not key out: corner BGR={(bg_b, bg_g, bg_r)}'
+assert fg_b > 160 and fg_g < 80 and fg_r < 80, f'subject did not stay opaque: center BGR={(fg_b, fg_g, fg_r)}'
+PY"
+
+run "warp_lipsync.py handles t=0.00s phrase start (no ZeroDivisionError)" bash -c "'$PYC' - '$W' <<'PY'
+import sys, cv2, numpy as np
+W = sys.argv[1]
+vw = cv2.VideoWriter(f'{W}/wl_in.mp4', cv2.VideoWriter_fourcc(*'mp4v'), 24, (160, 120))
+for i in range(24):
+    vw.write(np.full((120, 160, 3), (30 + i * 5, 80, 120), np.uint8))
+vw.release()
+PY
+'$PYC' '$T/warp_lipsync.py' --clip '$W/wl_in.mp4' --clip-spans '0.00-0.40' --line-spans '0.00-0.40' --out '$W/wl_out.mp4' --plan '$W/wl_plan.json' >/dev/null && '$PYC' - '$W/wl_plan.json' <<'PY'
+import json, math, sys
+p = json.load(open(sys.argv[1]))
+assert p['audio_offset'] == 0.0 and p['frames'] > 0 and all(math.isfinite(r) for r in p['rates']), p
+PY"
+
 # object compositing (offline, synthetic): green sprite -> key -> guide -> composite (telea removal) -> checks
 "$PYC" - "$W" <<'PYEOF' >"$W/oc.log" 2>&1
 import sys, json, cv2, numpy as np, subprocess
@@ -86,7 +163,6 @@ def build(name, bad):
                "sfx": {"path": f"{name}_sfx.wav", "cues": "cues.json"}}, open(f"{D}/{name}.json", "w"))
 build("good", False); build("bad", True)
 PYEOF
-run "qa_gate fixtures (synthetic render, good and bad)" test -s "$W/qa/bad.mp4"
 QG="$PYC $T/qa_gate.py --only length,black,frozen,duplicates,picture_pops,sfx"
 run "qa_gate.py passes a clean render" bash -c "cd '$W/qa' && $QG --config good.json --video good.mp4 --out good_qa"
 cat >"$W/qa/assert_bad.py" <<'PYEOF'
@@ -150,10 +226,30 @@ assert abs(k - (46 + 12) / 24) < 0.06, k
 i = int(2.6 * r); g = 20 * n.log10(n.abs(b[i:i + 4800]).max() / n.abs(a[i:i + 4800]).max()); assert -7 < g < -5, g\""
 run "check_plates.py lists the unchanged plate A to regenerate" bash -c "cd '$A' && ! '$PYC' '$T/check_plates.py' --plates plates --out plates.json >/dev/null && '$PYC' -c \"import json; r=json.load(open('plates.json')); assert r['regenerate']==['A'], r['regenerate']\""
 run "check_refs.py passes a matching cut-out, fails a wrong one" bash -c "cd '$A' && '$PYC' -c \"import json; d=json.load(open('shotlist.json')); d['characters']['A'].update(sheet='sheet.png', cutout='cut.png'); json.dump(d, open('sl_r1.json','w')); d['characters']['A']['cutout']='cut_bad.png'; json.dump(d, open('sl_r2.json','w'))\" && '$PYC' '$T/check_refs.py' --shotlist sl_r1.json --out r1 >/dev/null && ! '$PYC' '$T/check_refs.py' --shotlist sl_r2.json --out r2 >/dev/null"
-run "qa_autofix.py: cut fade for a click at a cut, frozen tail trimmed" bash -c "cd '$A' && printf '{\"overall\": \"fail\", \"checks\": {\"audio_pops\": {\"status\": \"fail\", \"items\": [{\"start_frame\": 46, \"end_frame\": 46, \"reason\": \"audio click at the cut into S2 (step 0.5, 9x the surrounding)\", \"severity\": \"fail\"}]}, \"frozen\": {\"status\": \"review\", \"items\": [{\"start_frame\": 80, \"end_frame\": 89, \"reason\": \"picture frozen for 10 frames\", \"severity\": \"review\"}]}}}' > fq.json && '$PYC' '$T/qa_autofix.py' --scene scene.json --qa fq.json --out scene_fix.json >/dev/null && '$PYC' -c \"import json; s=json.load(open('scene_fix.json')); assert s['cut_fade_ms']==8 and s['shots'][1]['frames']==36, s\""
+run "qa_autofix.py: fixes click + frozen tail and keeps locomotion/gaze in left_for_review" bash -c "cd '$A' && '$PYC' - <<'PY'
+import json
+qa = {
+    'overall': 'fail',
+    'checks': {
+        'audio_pops': {'status': 'fail', 'items': [{'start_frame': 46, 'end_frame': 46, 'reason': 'audio click at the cut into S2 (step 0.5, 9x the surrounding)', 'severity': 'fail'}]},
+        'frozen': {'status': 'review', 'items': [{'start_frame': 80, 'end_frame': 89, 'reason': 'picture frozen for 10 frames', 'severity': 'review'}]},
+        'locomotion': {'status': 'fail', 'items': [{'start_frame': 0, 'end_frame': 45, 'reason': 'foot slip 1.4x', 'severity': 'fail'}]},
+        'gaze': {'status': 'fail', 'items': [{'start_frame': 10, 'end_frame': 30, 'reason': 'looking_at_chin', 'severity': 'fail'}]},
+    },
+}
+json.dump(qa, open('fq.json', 'w'))
+PY
+'$PYC' '$T/qa_autofix.py' --scene scene.json --qa fq.json --out scene_fix.json >/dev/null && '$PYC' - <<'PY'
+import json
+s = json.load(open('scene_fix.json'))
+af = json.load(open('scene_fix.json.autofix.json'))
+checks = {x['check'] for x in af['left_for_review']}
+assert s['cut_fade_ms'] == 8 and s['shots'][1]['frames'] == 36, s
+assert {'locomotion', 'gaze'} <= checks, checks
+PY"
 run "assemble_scene.py with cut_fade_ms + declick" bash -c "cd '$A' && '$PYC' -c \"import json; s=json.load(open('scene_fix.json')); s['declick']=[[0.5,0.6]]; json.dump(s, open('scene_fix2.json','w'))\" && '$PYC' '$T/assemble_scene.py' --config scene_fix2.json --output fixed.mp4 >/dev/null && test -s fixed.mp4"
 run "delivery_note.py" bash -c "cd '$W/qa' && '$PYC' '$T/delivery_note.py' --scene good.json --qa good_qa.json --video good.mp4 --out note >/dev/null && grep -q 'Shot map' note.md"
-run "run_episode.sh --list / --help" bash -c "bash '$T/run_episode.sh' --list | grep -q autofix && bash '$T/run_episode.sh' --help | grep -q 'progress'"
+run "run_episode.sh: bash -n, portable timing/jq, --list/--help" bash -c "bash -n '$T/run_episode.sh' && ! grep -q 'date +%s\.%N' '$T/run_episode.sh' && ! grep -q 'eval(' '$T/run_episode.sh' && bash '$T/run_episode.sh' --list | grep -q autofix && bash '$T/run_episode.sh' --help | grep -q 'progress'"
 run "check_locomotion.py passes a grounded runner, fails an air-runner" bash -c "cd '$A' && '$PYC' - <<'PY'
 import cv2, numpy as np
 W, H = 480, 270
@@ -203,17 +299,36 @@ json.dump({'characters': [
 PY
 '$PYC' '$T/check_gaze.py' --video gaze_test.mp4 --mode mutual --eyes eyes_good.json --out gz_g >/dev/null && test -s gz_g_gaze_sheet.png && ! '$PYC' '$T/check_gaze.py' --video gaze_test.mp4 --mode mutual --eyes eyes_bad.json --out gz_b >/dev/null && grep -q looking_at_chin gz_b.json && grep -q looking_at_hair gz_b.json"
 run "make_gaze_guide.py renders a visual gaze-guide diagram" bash -c "cd '$A' && '$PYC' '$T/make_gaze_guide.py' --size 640x360 --left 0.35,0.40 --right 0.65,0.40 --out gaze_guide.png >/dev/null && test -s gaze_guide.png"
-run "match_ground_speed.py --help and rejects baked-in opaque scene without writing --out" bash -c "cd '$A' && '$PYC' '$T/match_ground_speed.py' --help >/dev/null && '$PYC' - <<'PY'
+run "match_ground_speed.py rejects opaque scene and keys/scrolls solid-green backdrop" bash -c "cd '$A' && '$PYC' - <<'PY'
 import cv2, numpy as np
 W, H = 320, 180
 rng = np.random.default_rng(7)
 vw = cv2.VideoWriter('baked_scene.mp4', cv2.VideoWriter_fourcc(*'mp4v'), 24, (W, H))
-for f in range(12):
-    im = rng.integers(20, 235, (H, W, 3), dtype=np.uint8)
-    vw.write(im)
+for _ in range(12):
+    vw.write(rng.integers(20, 235, (H, W, 3), dtype=np.uint8))
 vw.release()
-cv2.imwrite('floor_bg.png', np.full((H, W, 3), 120, np.uint8))
+vw2 = cv2.VideoWriter('green_char.mp4', cv2.VideoWriter_fourcc(*'mp4v'), 24, (W, H))
+for _ in range(6):
+    im = np.full((H, W, 3), (0, 255, 0), np.uint8)
+    im[50:140, 120:200] = (180, 60, 50)
+    vw2.write(im)
+vw2.release()
+bg = np.full((H, W, 3), (60, 60, 140), np.uint8)
+for x in range(0, W, 40):
+    cv2.line(bg, (x, 0), (x, H), (220, 220, 220), 4)
+cv2.imwrite('floor_bg.png', bg)
 PY
-rm -f baked_out.mp4 && ! '$PYC' '$T/match_ground_speed.py' --fg baked_scene.mp4 --bg floor_bg.png --out baked_out.mp4 2>mgs.err && grep -q 'WARNING:' mgs.err && test ! -e baked_out.mp4"
+rm -f baked_out.mp4 && ! '$PYC' '$T/match_ground_speed.py' --fg baked_scene.mp4 --bg floor_bg.png --out baked_out.mp4 2>mgs.err && grep -q 'WARNING:' mgs.err && test ! -e baked_out.mp4 && '$PYC' - '$T' <<'PY'
+import sys, numpy as np
+sys.path.insert(0, sys.argv[1])
+import match_ground_speed as mgs
+frames, w, h, fps, info = mgs.load_foreground_strict('green_char.mp4')
+assert len(frames) == 6 and (w, h) == (320, 180) and 'solid-backdrop' in info, info
+assert frames[0][10, 10, 3] < 10 and frames[0][95, 160, 3] > 245, (int(frames[0][10, 10, 3]), int(frames[0][95, 160, 3]))
+tile = mgs.prepare_tileable_bg('floor_bg.png', 320, 180)
+s0 = mgs.sample_scrolled_tile(tile, 0.0, 320)
+s1 = mgs.sample_scrolled_tile(tile, 15.0, 320)
+assert np.abs(s0.astype(int) - s1.astype(int)).mean() > 5.0, 'background did not scroll'
+PY"
 rm -rf "$W"
 [ $fail = 0 ] && echo "ALL PASS" || { echo "SOME FAILED"; exit 1; }
