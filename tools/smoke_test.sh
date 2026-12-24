@@ -203,5 +203,17 @@ json.dump({'characters': [
 PY
 '$PYC' '$T/check_gaze.py' --video gaze_test.mp4 --mode mutual --eyes eyes_good.json --out gz_g >/dev/null && test -s gz_g_gaze_sheet.png && ! '$PYC' '$T/check_gaze.py' --video gaze_test.mp4 --mode mutual --eyes eyes_bad.json --out gz_b >/dev/null && grep -q looking_at_chin gz_b.json && grep -q looking_at_hair gz_b.json"
 run "make_gaze_guide.py renders a visual gaze-guide diagram" bash -c "cd '$A' && '$PYC' '$T/make_gaze_guide.py' --size 640x360 --left 0.35,0.40 --right 0.65,0.40 --out gaze_guide.png >/dev/null && test -s gaze_guide.png"
+run "match_ground_speed.py --help and rejects baked-in opaque scene without writing --out" bash -c "cd '$A' && '$PYC' '$T/match_ground_speed.py' --help >/dev/null && '$PYC' - <<'PY'
+import cv2, numpy as np
+W, H = 320, 180
+rng = np.random.default_rng(7)
+vw = cv2.VideoWriter('baked_scene.mp4', cv2.VideoWriter_fourcc(*'mp4v'), 24, (W, H))
+for f in range(12):
+    im = rng.integers(20, 235, (H, W, 3), dtype=np.uint8)
+    vw.write(im)
+vw.release()
+cv2.imwrite('floor_bg.png', np.full((H, W, 3), 120, np.uint8))
+PY
+rm -f baked_out.mp4 && ! '$PYC' '$T/match_ground_speed.py' --fg baked_scene.mp4 --bg floor_bg.png --out baked_out.mp4 2>mgs.err && grep -q 'WARNING:' mgs.err && test ! -e baked_out.mp4"
 rm -rf "$W"
 [ $fail = 0 ] && echo "ALL PASS" || { echo "SOME FAILED"; exit 1; }

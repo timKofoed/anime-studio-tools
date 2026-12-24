@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (foot-slip QA & auto ground-speed matching)
+
+- `check_locomotion.py`: upgraded `run`/`walk` modes to track stance-phase planted-foot velocity (`foot_dx_px`) against Hanning-windowed phase-correlation + sub-pixel template-matched ground strip velocity (`ground_dx_px`) every frame at native resolution, flagging `FOOT_SLIP` with signed `slip_px`, `speed_ratio`, `measured_stance_speed_px_per_frame`, and `recommended_bg_speed_multiplier`, plus equal-scale foot vs. ground arrows on the contact sheet.
+- `match_ground_speed.py`: new deterministic compositor that auto-detects a separated runner's stance-phase speed and scrolls a tileable ground background (plus optional `--bg-far` parallax layer) 1:1 with zero manual speed input and optional `--verify`. Enforces a strict separate-character safeguard: accepts true transparent RGBA or a verified solid/near-solid chroma/matte backdrop (with spill suppression), and rejects baked-in textured scenes gracefully (exit 2) without creating or modifying `--out`.
+- `smoke_test.sh`: added `match_ground_speed.py` `--help` and baked-in scene rejection safeguard test.
+
+
 ## Unreleased
 
 Visual QA evals for character locomotion and eye-line gaze contact. Synced from the Comic to Anime Studio bundle.
