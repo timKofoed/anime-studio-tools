@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (P2 resilience, MediaPipe tests & diagnostic report refresh)
+
+- `animate_parts.py`: store per-element `ember_states` keyed by element index (preventing multi-ember overwrite), drive a loop-safe ambient pulse when `glow` is used without `fire`, and automatically pad odd panel dimensions to even sizes for `libx264` `yuv420p`.
+- `build_scene.py`: replace `int(duration * fps)` frame estimation with exact `ffprobe` `nb_read_frames` / `nb_frames` counting (falling back to `round(duration * fps)` only when absent) so 24 fps fractional-duration shots never drift by 1 frame.
+- `assemble_timeline.py`: include `ok` boolean in the verification report JSON and cover both clean (`exit 0`) and `MISMATCH` (`exit 1`) paths in `smoke_test.sh`.
+- `audio_sync.py`: clamp `-ss` to `max(0.0, ...)` near `t=0` (with exact zero-lag offset compensation) and replace the O(N·L) Python correlation loop with vectorized FFT normalized cross-correlation.
+- `measure_brightness.py`: replace deprecated `tempfile.mktemp()` with `tempfile.TemporaryDirectory()`.
+- `split_panels.py`: add explicit `if img is None: sys.exit(...)` check after `cv2.imread()` for a clean error on missing/unreadable pages.
+- `README.md` & `install.sh`: remove stale `v1.3` / `anime-studio-tools-1.2` hardcoded version pins.
+- `smoke_test.sh`: add offline functional tests for `animate_parts.py`, `assemble_timeline.py`, `audio_sync.py`, `measure_brightness.py`, `split_panels.py`, and real MediaPipe Pose (`pose_landmarker_lite.task`) & Face (`face_landmarker.task`) model initialization + inference; drop redundant `--help` checks for newly functionally tested CLIs (44/44 PASS in 51.60 s).
+- `docs/tools-diagnostic-report.html`: refreshed for the post-P0/P1/P2 codebase with live static metadata (78 files, 11,473 LOC, 33/75 functional test coverage) and updated Risk Register (14/15 Resolved, 1 Open).
+
 ## Unreleased (P1 accuracy & autonomy hardening)
 
 - `cutout.py`: preserve BiRefNet's soft anti-aliased alpha inside kept components instead of binarizing kept pixels to `255`; add `--keep-all` and `--min-area-frac` (default `1.0`, backwards-compatible largest-only) so disconnected accessories/parts can be retained when needed.

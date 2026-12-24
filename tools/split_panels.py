@@ -5,7 +5,7 @@
 Rows/columns count as gutter when nearly uniform and bright (or dark with --dark). Prints each panel's box
 (x0,y0,x1,y1 in page pixels). Splits horizontal strips first, then each strip vertically. Check the output by eye.
 """
-import argparse, json, os
+import argparse, json, os, sys
 import numpy as np, cv2
 
 def runs(mask, min_gap):
@@ -34,7 +34,10 @@ ap.add_argument("page"); ap.add_argument("--outdir", required=True)
 ap.add_argument("--min-gap", type=int, default=6); ap.add_argument("--min-panel", type=int, default=80)
 ap.add_argument("--dark", action="store_true")
 a = ap.parse_args()
-img = cv2.imread(a.page); gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+img = cv2.imread(a.page)
+if img is None:
+    sys.exit(f"could not read image: {a.page}")
+gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
 os.makedirs(a.outdir, exist_ok=True); boxes = []
 for y0, y1 in cuts(gray, 1, a):
     for x0, x1 in cuts(gray[y0:y1], 0, a):
