@@ -648,5 +648,61 @@ bad = verify("tw_stuck.json")
 assert bad.returncode == 1 and json.load(open(f"{W}/tw_stuck.json.rep"))["result"] == "FAIL", (bad.returncode, bad.stdout)
 PYEOF
 
+# Code-rendered shots: beats -> cues, deterministic low-res render (twice, must be identical),
+# cue-synced composite, QA checker PASS on the good output and FAIL with the exact broken frames.
+if command -v node >/dev/null 2>&1 && { command -v google-chrome-stable >/dev/null 2>&1 || command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1 || [ -n "${CHROME_BIN:-}" ]; }; then
+run "code-rendered shots: beats_to_cues + render_code_frames (deterministic) + cue_relight_composite + check_code_render PASS/FAIL" "$PYC" - "$T" "$W" "$T/../examples" <<'PYEOF'
+import hashlib, json, os, subprocess, sys
+import numpy as np
+from PIL import Image
+T, W, EX = sys.argv[1:4]
+D = os.path.join(W, "code"); os.makedirs(D, exist_ok=True)
+ana = {"beats": [0.5, 1.0, 1.5, 2.0, 2.5], "bars": [0.5, 2.5]}
+json.dump(ana, open(f"{D}/analysis.json", "w"))
+cues_p = f"{D}/cues.json"
+r = subprocess.run([sys.executable, f"{T}/beats_to_cues.py", f"{D}/analysis.json", "-o", cues_p, "--duration", "3",
+                    "--fps", "30", "--at", "1.0,2.0", "--width", "320", "--height", "180", "--set", "1:double=1"],
+                   capture_output=True, text=True)
+assert r.returncode == 0, r.stderr
+cues = json.load(open(cues_p))
+assert cues["num_frames"] == 90 and [e["peak_frame"] for e in cues["events"]] == [30, 60], cues
+assert cues["events"][1].get("restrike_offset_frames") == 4, cues["events"][1]
+page = f"{EX}/storm_scene.html"
+assert os.path.exists(page), page
+def render(out, extra):
+    r = subprocess.run(["node", f"{T}/render_code_frames.mjs", "--page", page, "--cues", cues_p, "--out", out] + extra,
+                       capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stdout + r.stderr
+render(f"{D}/a", ["--workers", "2"])
+render(f"{D}/b", ["--frames", ",".join(str(i) for i in range(90))])
+hs = lambda d: [hashlib.md5(open(f"{d}/f{i:04d}.png", "rb").read()).hexdigest() for i in range(90)]
+assert len([f for f in os.listdir(f"{D}/a") if f.endswith(".png")]) == 90
+assert hs(f"{D}/a") == hs(f"{D}/b"), "renders are not deterministic / differ between worker counts"
+assert Image.open(f"{D}/a/f0000.png").size == (320, 180)
+# character cut-out: opaque blob with a red glow
+ch = np.zeros((120, 60, 4), np.uint8)
+ch[10:120, 10:50] = (60, 60, 80, 255)
+ch[20:26, 24:36] = (240, 40, 40, 255)
+Image.fromarray(ch).save(f"{D}/char.png")
+r = subprocess.run([sys.executable, f"{T}/cue_relight_composite.py", "--bg", f"{D}/a", "--cues", cues_p, "--cutout", f"{D}/char.png",
+                    "--out", f"{D}/comp", "--height", "150", "--workers", "2"], capture_output=True, text=True)
+assert r.returncode == 0, r.stdout + r.stderr
+chk = lambda *a: subprocess.run([sys.executable, f"{T}/check_code_render.py", *a], capture_output=True, text=True)
+ok = chk("--frames", f"{D}/comp", "--cues", cues_p, "--background", f"{D}/a")
+assert ok.returncode == 0, ok.stdout + ok.stderr
+os.makedirs(f"{D}/bad", exist_ok=True)
+for i in range(90):
+    if i == 10: continue
+    im = np.array(Image.open(f"{D}/comp/f{i:04d}.png")).astype(int)
+    if i == 85: im = np.clip(im + 40, 0, 255)
+    Image.fromarray(im.astype(np.uint8)).save(f"{D}/bad/f{i:04d}.png")
+bad = chk("--frames", f"{D}/bad", "--cues", cues_p)
+assert bad.returncode == 1, bad.stdout
+assert "frames [10]" in bad.stdout and "frames [85" in bad.stdout, bad.stdout
+PYEOF
+else
+  echo "SKIP  code-rendered shots (node or Chrome not found)"
+fi
+
 rm -rf "$W"
 [ $fail = 0 ] && echo "ALL PASS" || { echo "SOME FAILED"; exit 1; }

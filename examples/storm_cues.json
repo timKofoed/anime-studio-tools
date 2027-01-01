@@ -1,0 +1,77 @@
+{
+  "fps": 30.0,
+  "num_frames": 270,
+  "duration_s": 9.0,
+  "width": 1920,
+  "height": 1080,
+  "song_analysis": "/workspace/song-analysis-tests/test_loll_real_medium/analysis.json",
+  "song_offset_s": 70.0,
+  "envelope": {
+    "pre_level": 0.22,
+    "hold_level": 0.86,
+    "decay": 0.32,
+    "restrike_level": 0.82,
+    "restrike_decay": 0.36,
+    "restrike_frames": 10
+  },
+  "events": [
+    {
+      "name": "lightning_1",
+      "kind": "lightning",
+      "song_time_s": 71.517,
+      "clip_time_s": 1.517,
+      "peak_frame": 46,
+      "peak_s": 1.5333,
+      "snap_error_ms": 16.3,
+      "intensity": 0.85,
+      "x": 0.24,
+      "y": 0.74,
+      "seed": 101,
+      "duration_frames": 14
+    },
+    {
+      "name": "lightning_2",
+      "kind": "lightning",
+      "song_time_s": 73.352,
+      "clip_time_s": 3.352,
+      "peak_frame": 101,
+      "peak_s": 3.3667,
+      "snap_error_ms": 14.7,
+      "intensity": 0.65,
+      "x": 0.82,
+      "y": 0.74,
+      "seed": 207,
+      "duration_frames": 12
+    },
+    {
+      "name": "lightning_3",
+      "kind": "lightning",
+      "song_time_s": 75.209,
+      "clip_time_s": 5.209,
+      "peak_frame": 156,
+      "peak_s": 5.2,
+      "snap_error_ms": -9.0,
+      "intensity": 0.92,
+      "x": 0.3,
+      "y": 0.74,
+      "seed": 313,
+      "duration_frames": 18,
+      "restrike_offset_frames": 4
+    },
+    {
+      "name": "lightning_4",
+      "kind": "lightning",
+      "song_time_s": 77.996,
+      "clip_time_s": 7.996,
+      "peak_frame": 240,
+      "peak_s": 8.0,
+      "snap_error_ms": 4.0,
+      "intensity": 1.0,
+      "x": 0.72,
+      "y": 0.74,
+      "seed": 419,
+      "duration_frames": 20,
+      "restrike_offset_frames": 5
+    }
+  ]
+}

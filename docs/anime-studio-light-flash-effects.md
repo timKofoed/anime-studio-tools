@@ -30,9 +30,14 @@ Prefer, in order: generated in camera â†’ a global grade or brightness change â†
 - Occlusion: never composite a glow over an area a subject crosses unless it is masked per frame. Check every local composite frame by frame.
 - A lamp switching off: use a monotone global tone curve, `o = f*(1-off*(1-1/(1+10*y)))*(1-0.25*off)`, instead of keying the lamp (keying leaves a dark hole where its halo was). Better: generate it in camera.
 
+Code-rendered skies, weather and beat-locked lightning, composited and relit from one `cues.json`: `$ANIME_STUDIO/docs/recipes/code-rendered-shots.md`.
+
 ## Tools carried by this skill
 ## Tools
 After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` also live in `tools/`):
 - `$ANIME_STUDIO/tools/remove_glow.py`
 - `$ANIME_STUDIO/tools/add_flashes.py`
 - `$ANIME_STUDIO/tools/measure_brightness.py`
+- `$ANIME_STUDIO/tools/render_code_frames.mjs`
+- `$ANIME_STUDIO/tools/beats_to_cues.py`
+- `$ANIME_STUDIO/tools/cue_relight_composite.py`
