@@ -1,0 +1,504 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Storm sky example (code-rendered shot)</title>
+<!-- Example scene for render_code_frames.mjs: defines window.renderFrame(frame) and reads window.CUES / window.RENDER. -->
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', {
+  antialias: false,
+  preserveDrawingBuffer: true,
+  alpha: false,
+  depth: false,
+  stencil: false,
+});
+if (!gl) throw new Error('WebGL2 unavailable');
+
+const VS = `#version 300 es
+in vec2 aPos;
+out vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const MAX_SEGS = 72;
+
+const FS = `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uDur;
+uniform float uFlash;        // 0..1 overall sky flash intensity
+uniform float uBoltVis;      // 0..1 bolt core visibility
+uniform vec2 uBoltOrigin;    // uv of bolt top/center for cloud subsurface scatter
+uniform int uSegCount;
+uniform vec4 uSegs[72];      // (x0, y0, x1, y1) in aspect-corrected coords
+uniform float uSegWidth[72]; // relative thickness
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
+    mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+const mat2 ROT = mat2(0.80, -0.60, 0.60, 0.80);
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 6; i++) {
+    v += a * noise(p);
+    p = ROT * p * 2.03 + vec2(17.1, 31.7);
+    a *= 0.5;
+  }
+  return v;
+}
+
+float fbm4(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * noise(p);
+    p = ROT * p * 2.05 + vec2(11.3, 23.9);
+    a *= 0.5;
+  }
+  return v;
+}
+
+// Ridged multifractal for sharp craggy anime peaks
+float ridge1D(float x, float seed) {
+  float h = 0.0;
+  float amp = 0.55;
+  float freq = 1.0;
+  for (int i = 0; i < 5; i++) {
+    float n = noise(vec2(x * freq + seed * 3.1, seed + float(i) * 5.7));
+    float r = 1.0 - abs(n * 2.0 - 1.0);
+    r = r * r; // sharp craggy ridges
+    h += r * amp;
+    freq *= 2.15;
+    amp *= 0.48;
+  }
+  return h;
+}
+
+// Soft painterly anime cel-step (subtle bands, never harsh sticker edges)
+float painterlyStep(float x, float bands, float softness) {
+  float s = x * bands;
+  float i = floor(s);
+  float f = fract(s);
+  float w = smoothstep(0.5 - softness, 0.5 + softness, f);
+  return mix(x, (i + w) / bands, 0.55);
+}
+
+float sdSegment(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+// Wind-slanted anime rain needles
+float rainLayer(vec2 uv, float scaleX, float scaleY, float speed, float wind, float t, float density, float thinness) {
+  vec2 p = uv;
+  p.x += p.y * wind;
+  vec2 grid = vec2(p.x * scaleX, p.y * scaleY + t * speed);
+  vec2 id = floor(grid);
+  vec2 f = fract(grid);
+
+  float rnd = hash12(id);
+  if (rnd < density) return 0.0;
+
+  float xOff = 0.15 + 0.70 * hash12(id + 19.3);
+  float yLen = 0.30 + 0.58 * hash12(id + 41.7);
+  float yStart = (1.0 - yLen) * hash12(id + 73.1);
+
+  float dx = abs(f.x - xOff);
+  float w = thinness * (0.7 + 0.6 * hash12(id + 97.1));
+  float streakX = smoothstep(w, 0.0, dx);
+  float streakY = smoothstep(yStart, yStart + 0.06, f.y) * smoothstep(yStart + yLen, yStart + yLen - 0.22, f.y);
+  float tip = smoothstep(yStart + yLen, yStart, f.y) * 0.65 + 0.35;
+  return streakX * streakY * tip * (0.4 + 0.6 * hash12(id + 131.5));
+}
+
+void main() {
+  // Subtle slow cinematic push-in (zoom 1.00 -> 1.032 over 9s)
+  float zoom = 1.0 + 0.032 * (uTime / uDur);
+  vec2 uv = (vUv - 0.5) / zoom + 0.5;
+  uv.x += 0.006 * sin(uTime * 0.35);
+
+  float aspect = uRes.x / uRes.y;
+  vec2 p = vec2((uv.x - 0.5) * aspect, uv.y);
+
+  // --- 1. Deep midnight anime storm sky ---
+  vec3 zenithCol  = vec3(0.007, 0.011, 0.028);
+  vec3 midSkyCol  = vec3(0.018, 0.032, 0.070);
+  vec3 horizonCol = vec3(0.045, 0.072, 0.125);
+  vec3 sky = mix(horizonCol, midSkyCol, smoothstep(0.14, 0.52, uv.y));
+  sky = mix(sky, zenithCol, smoothstep(0.50, 0.96, uv.y));
+
+  // Faint veiled moon & cold silver-blue aura behind upper-left clouds
+  vec2 moonPos = vec2(-0.56, 0.78);
+  float moonDist = length(p - moonPos);
+  float moonDisc = smoothstep(0.058, 0.034, moonDist) * 0.36;
+  float moonHalo = exp(-moonDist * 3.8) * 0.18 + exp(-moonDist * 1.4) * 0.06;
+  sky += vec3(0.55, 0.72, 0.95) * (moonDisc + moonHalo);
+
+  // Distant sky illumination during lightning flash (localized around bolt, keeping zenith dramatic!)
+  vec2 boltP = vec2((uBoltOrigin.x - 0.5) * aspect, uBoltOrigin.y);
+  float boltDist = length(p - boltP);
+  float skyFlash = uFlash * (0.18 + 0.95 * exp(-boltDist * 1.65));
+  sky += vec3(0.28, 0.46, 0.85) * skyFlash * 0.65;
+
+  // --- 2. Towering painterly cumulonimbus storm clouds (mid-high deck) ---
+  vec2 cUv1 = vec2(p.x * 1.45 + uTime * 0.024, (uv.y - 0.18) * 2.55);
+  vec2 warp1 = vec2(
+    fbm4(cUv1 * 1.15 + vec2(uTime * 0.014, 1.7)),
+    fbm4(cUv1 * 1.15 + vec2(6.3, -uTime * 0.010))
+  );
+  float c1 = fbm(cUv1 + (warp1 - 0.5) * 0.88);
+  float c1Mask = smoothstep(0.30, 0.74, c1) * smoothstep(0.14, 0.42, uv.y);
+
+  // Directional normal-approx lighting from moon (upper-left)
+  vec2 toMoon = normalize(moonPos - p);
+  float c1MoonSample = fbm4(cUv1 + (warp1 - 0.5) * 0.88 + toMoon * 0.10);
+  float moonSlope = clamp((c1 - c1MoonSample) * 4.2 + 0.25, 0.0, 1.0);
+  // Only silver-rim clouds near the moon, keeping rest brooding
+  float moonProx = exp(-moonDist * 1.55);
+  float lit1 = painterlyStep(clamp(moonSlope * (0.35 + 0.65 * moonProx), 0.0, 1.0), 4.0, 0.20);
+
+  vec3 c1Shadow = vec3(0.010, 0.016, 0.036);
+  vec3 c1Mid    = vec3(0.032, 0.052, 0.098);
+  vec3 c1Rim    = vec3(0.155, 0.230, 0.360);
+  vec3 colC1 = mix(c1Shadow, c1Mid, smoothstep(0.12, 0.60, lit1));
+  colC1 = mix(colC1, c1Rim, smoothstep(0.65, 0.96, lit1) * (0.25 + 0.75 * moonProx));
+
+  // Subsurface cloud scatter + electric rim from lightning bolt!
+  vec2 toBolt = normalize(boltP - p + 1e-4);
+  float c1BoltSample = fbm4(cUv1 + (warp1 - 0.5) * 0.88 + toBolt * 0.11);
+  float boltSlope = clamp((c1 - c1BoltSample) * 4.8 + 0.22, 0.0, 1.0);
+  float sss = uFlash * exp(-boltDist * 1.85) * (1.15 - c1 * 0.55);
+  colC1 += vec3(0.32, 0.55, 0.95) * sss * (0.45 + 0.95 * boltSlope);
+  // Subtle ambient bounce across all clouds during flash
+  colC1 += vec3(0.10, 0.18, 0.34) * uFlash * 0.35 * lit1;
+
+  vec3 col = mix(sky, colC1, c1Mask * 0.94);
+
+  // --- 3. Subtle atmospheric rain-curtain shafts ---
+  float rayNoise = fbm4(vec2((p.x + uv.y * 0.25) * 4.2 + uTime * 0.04, uv.y * 0.8));
+  float shafts = smoothstep(0.50, 0.82, rayNoise) * smoothstep(0.80, 0.22, uv.y) * smoothstep(0.08, 0.30, uv.y);
+  col += vec3(0.14, 0.24, 0.42) * shafts * (0.10 + 0.38 * uFlash);
+
+  // --- 4. Procedural Jagged Branching Lightning Bolts ---
+  if (uBoltVis > 0.001 && uSegCount > 0) {
+    float coreAccum = 0.0;
+    float innerAccum = 0.0;
+    float haloAccum = 0.0;
+    for (int i = 0; i < 72; i++) {
+      if (i >= uSegCount) break;
+      vec4 seg = uSegs[i];
+      float w = uSegWidth[i];
+      float d = sdSegment(p, seg.xy, seg.zw);
+      // Razor-crisp hot white core + electric violet-cyan inner + atmospheric glow
+      coreAccum  += exp(-pow(d / (0.0020 * w), 1.8)) * (0.65 + 0.35 * w);
+      innerAccum += exp(-d / (0.011 * (0.45 + 0.55 * w))) * w * 0.55;
+      haloAccum  += exp(-d / 0.070) * w * 0.16;
+    }
+    vec3 boltCol = vec3(0.24, 0.46, 0.98) * min(haloAccum, 1.35)
+                 + vec3(0.55, 0.78, 1.00) * min(innerAccum, 1.65)
+                 + vec3(1.00, 0.98, 1.00) * min(coreAccum, 1.85);
+    col += boltCol * uBoltVis * 1.45;
+  }
+
+  // --- 5. Low, dark, fast-drifting foreground storm scud (silhouetted in front of bolts!) ---
+  vec2 cUv2 = vec2(p.x * 2.1 + uTime * 0.068, (uv.y - 0.12) * 3.2);
+  float c2 = fbm4(cUv2 + vec2(fbm4(cUv2 * 1.35 - uTime * 0.022) * 0.42, 0.0));
+  float c2Mask = smoothstep(0.48, 0.80, c2) * smoothstep(0.22, 0.48, uv.y) * smoothstep(0.95, 0.62, uv.y);
+  vec3 scudBase = vec3(0.008, 0.013, 0.030);
+  vec3 scudEdge = vec3(0.038, 0.062, 0.115);
+  float c2Band = painterlyStep(c2, 3.0, 0.22);
+  vec3 scudCol = mix(scudBase, scudEdge, c2Band * 0.8);
+  // Strong silhouette backlighting on thin cloud edges when lightning strikes behind them
+  float scudBacklit = smoothstep(0.75, 0.48, c2) * exp(-boltDist * 1.8) * uFlash;
+  scudCol += vec3(0.42, 0.65, 1.00) * scudBacklit * 0.85;
+  col = mix(col, scudCol, c2Mask * 0.72);
+
+  // --- 6. Craggy distant mountain silhouettes + volumetric valley mist ---
+  // Far jagged peaks
+  float mFar = 0.14 + ridge1D(p.x * 0.95, 2.3) * 0.22;
+  float farMask = smoothstep(mFar + 0.003, mFar - 0.002, uv.y);
+  // Subtle directional rim only where slope faces the lightning
+  float mFarDx = ridge1D((p.x + 0.01) * 0.95, 2.3) - ridge1D((p.x - 0.01) * 0.95, 2.3);
+  float farSideLit = clamp(sign(boltP.x - p.x) * mFarDx * 8.0, 0.0, 1.0);
+  vec3 farCol = vec3(0.016, 0.025, 0.048) + vec3(0.05, 0.09, 0.17) * uFlash * (0.25 + 0.75 * exp(-abs(p.x - boltP.x) * 1.4));
+  // Soft atmospheric mist blending mountain base
+  float farMist = smoothstep(mFar, mFar - 0.16, uv.y);
+  farCol = mix(farCol, vec3(0.035, 0.056, 0.098) + vec3(0.10, 0.16, 0.28) * uFlash, farMist * 0.55);
+  col = mix(col, farCol, farMask);
+
+  // Drifting volumetric valley fog between far & near ridges
+  float fog1 = fbm4(vec2(p.x * 2.0 + uTime * 0.048, uv.y * 4.5 - uTime * 0.012));
+  float fog1Mask = smoothstep(0.32, 0.05, uv.y) * smoothstep(0.30, 0.78, fog1);
+  vec3 fogCol = vec3(0.042, 0.068, 0.118) + vec3(0.16, 0.28, 0.48) * uFlash * exp(-abs(p.x - boltP.x) * 1.2);
+  col = mix(col, fogCol, fog1Mask * 0.52);
+
+  // Near craggy cliff silhouette (dark, moody, NO sticker outline!)
+  float mNear = 0.05 + ridge1D(p.x * 1.45 + 0.8, 7.9) * 0.15;
+  float nearMask = smoothstep(mNear + 0.002, mNear - 0.0015, uv.y);
+  float mNearDx = ridge1D((p.x + 0.008) * 1.45 + 0.8, 7.9) - ridge1D((p.x - 0.008) * 1.45 + 0.8, 7.9);
+  float nearRim = smoothstep(0.006, 0.0, abs(uv.y - mNear)) * clamp(0.2 + 0.8 * sign(boltP.x - p.x) * mNearDx * 12.0, 0.0, 1.0);
+  vec3 nearCol = vec3(0.006, 0.010, 0.022) + vec3(0.02, 0.04, 0.08) * uFlash;
+  nearCol += vec3(0.28, 0.48, 0.82) * nearRim * (0.15 + 0.85 * uFlash) * exp(-abs(p.x - boltP.x) * 1.3);
+  col = mix(col, nearCol, nearMask);
+
+  // Low ground-hugging mist
+  float fog2 = fbm4(vec2(p.x * 3.0 - uTime * 0.075, uv.y * 7.0));
+  float fog2Mask = smoothstep(0.18, 0.0, uv.y) * smoothstep(0.32, 0.80, fog2);
+  col = mix(col, fogCol * 0.82, fog2Mask * 0.46);
+
+  // --- 7. Wind-driven rain streaks (far misty + mid sharp needles) ---
+  float rFar = rainLayer(uv, 185.0, 15.0, 11.0, 0.19, uTime,       0.72, 0.036);
+  float rMid = rainLayer(uv, 105.0,  9.0, 17.5, 0.22, uTime + 4.1, 0.79, 0.028);
+  vec3 rainCol = mix(vec3(0.30, 0.44, 0.65), vec3(0.85, 0.94, 1.00), clamp(uFlash * 1.3, 0.0, 1.0));
+  col += rainCol * (rFar * (0.12 + 0.24 * uFlash) + rMid * (0.19 + 0.38 * uFlash));
+
+  // --- 8. Filmic ACES tone mapping + subtle vignette ---
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+  col = clamp(col, 0.0, 1.0);
+
+  vec2 v = vUv - 0.5;
+  float vig = 1.0 - dot(v, v) * 0.55;
+  col *= clamp(vig, 0.55, 1.0);
+
+  // Gamma encode
+  col = pow(col, vec3(1.0 / 2.2));
+  fragColor = vec4(col, 1.0);
+}`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    throw new Error(gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+  throw new Error(gl.getProgramInfoLog(prog));
+}
+gl.useProgram(prog);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog, 'aPos');
+gl.enableVertexAttribArray(loc);
+gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+const uRes = gl.getUniformLocation(prog, 'uRes');
+const uTime = gl.getUniformLocation(prog, 'uTime');
+const uDur = gl.getUniformLocation(prog, 'uDur');
+const uFlash = gl.getUniformLocation(prog, 'uFlash');
+const uBoltVis = gl.getUniformLocation(prog, 'uBoltVis');
+const uBoltOrigin = gl.getUniformLocation(prog, 'uBoltOrigin');
+const uSegCount = gl.getUniformLocation(prog, 'uSegCount');
+const uSegs = gl.getUniformLocation(prog, 'uSegs');
+const uSegWidth = gl.getUniformLocation(prog, 'uSegWidth');
+
+function mulberry32(a) {
+  return function() {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function generateBolt(xNorm, seed) {
+  const [RW, RH] = renderSize();
+  const aspect = RW / RH;
+  const rng = mulberry32(seed);
+  const startX = (xNorm - 0.5) * aspect;
+  const startY = 0.96;
+  const endX = startX + (rng() - 0.5) * 0.30;
+  const endY = 0.14 + rng() * 0.08;
+
+  let pts = [{ x: startX, y: startY }, { x: endX, y: endY }];
+  let disp = 0.16;
+  for (let iter = 0; iter < 4; iter++) {
+    const next = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      next.push({
+        x: (a.x + b.x) * 0.5 + (rng() - 0.5) * disp,
+        y: (a.y + b.y) * 0.5 + (rng() - 0.5) * disp * 0.32,
+      }, b);
+    }
+    pts = next;
+    disp *= 0.54;
+  }
+
+  const segs = [];
+  const widths = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    segs.push(pts[i].x, pts[i].y, pts[i+1].x, pts[i+1].y);
+    widths.push(1.08 - 0.28 * (i / pts.length));
+  }
+
+  const branchIndices = [2, 5, 8, 11, 13];
+  for (const bi of branchIndices) {
+    if (bi >= pts.length - 1) continue;
+    const orig = pts[bi];
+    const dir = (rng() > 0.5 ? 1 : -1) * (0.14 + rng() * 0.18);
+    const drop = 0.16 + rng() * 0.18;
+    let bpts = [{ x: orig.x, y: orig.y }, { x: orig.x + dir, y: Math.max(0.08, orig.y - drop) }];
+    let bdisp = 0.065;
+    for (let iter = 0; iter < 3; iter++) {
+      const next = [bpts[0]];
+      for (let i = 0; i < bpts.length - 1; i++) {
+        const a = bpts[i], b = bpts[i + 1];
+        next.push({
+          x: (a.x + b.x) * 0.5 + (rng() - 0.5) * bdisp,
+          y: (a.y + b.y) * 0.5 + (rng() - 0.5) * bdisp * 0.28,
+        }, b);
+      }
+      bpts = next;
+      bdisp *= 0.55;
+    }
+    for (let i = 0; i < bpts.length - 1; i++) {
+      if (widths.length >= MAX_SEGS) break;
+      segs.push(bpts[i].x, bpts[i].y, bpts[i+1].x, bpts[i+1].y);
+      widths.push(0.52 * (1.0 - 0.45 * (i / bpts.length)));
+    }
+  }
+  return { segs, widths, count: widths.length };
+}
+
+window.CUES = null;
+const boltCache = new Map();
+
+function getStrikeState(frameIdx) {
+  let flash = 0.0;
+  let boltVis = 0.0;
+  let boltOrigin = [0.5, 0.72];
+  let activeBolt = null;
+
+  const events = window.CUES.events || window.CUES.strikes || [];
+  const E = Object.assign({ pre_level: 0.22, hold_level: 0.86, decay: 0.32, restrike_level: 0.82,
+                            restrike_decay: 0.36, restrike_frames: 10 }, window.CUES.envelope || {});
+  for (const s of events) {
+    const sx = (s.x !== undefined) ? s.x : s.x_norm;
+    const sy = (s.y !== undefined) ? s.y : 0.74;
+    const df = frameIdx - s.peak_frame;
+    const last = Math.max(s.duration_frames, (s.restrike_offset_frames || 0) + E.restrike_frames);
+    if (df < -1 || df > last) continue;
+
+    let env = 0.0;
+    let bEnv = 0.0;
+    if (df === -1) {
+      env = E.pre_level;
+      bEnv = E.pre_level + 0.06;
+    } else if (df === 0) {
+      env = 1.0;
+      bEnv = 1.0;
+    } else if (df === 1) {
+      env = E.hold_level;
+      bEnv = E.hold_level - 0.02;
+    } else {
+      env = Math.exp(-E.decay * (df - 1));
+      bEnv = Math.exp(-(E.decay + 0.18) * (df - 1));
+    }
+
+    if (s.restrike_offset_frames) {
+      const dr = frameIdx - (s.peak_frame + s.restrike_offset_frames);
+      if (dr >= 0 && dr <= E.restrike_frames) {
+        const reEnv = dr === 0 ? E.restrike_level : Math.exp(-E.restrike_decay * dr) * (E.restrike_level - 0.06);
+        const reBolt = dr === 0 ? 0.90 : Math.exp(-0.55 * dr) * 0.80;
+        {
+        env = Math.max(env, reEnv);
+        bEnv = Math.max(bEnv, reBolt);
+        }
+      }
+    }
+
+    const weighted = env * s.intensity;
+    if (weighted > flash) {
+      flash = weighted;
+      boltVis = bEnv * s.intensity;
+      boltOrigin = [sx, sy];
+      if (!boltCache.has(s.seed)) {
+        boltCache.set(s.seed, generateBolt(sx, s.seed));
+      }
+      activeBolt = boltCache.get(s.seed);
+    }
+  }
+  return { flash, boltVis, boltOrigin, activeBolt };
+}
+
+// Size comes from window.RENDER (set by render_code_frames.mjs), so test renders can be small.
+function renderSize() {
+  const r = window.RENDER || {};
+  return [r.width || window.CUES.width || 1920, r.height || window.CUES.height || 1080];
+}
+
+window.renderFrame = function(frameIdx) {
+  const [RW, RH] = renderSize();
+  if (canvas.width !== RW || canvas.height !== RH) { canvas.width = RW; canvas.height = RH; }
+  const t = frameIdx / window.CUES.fps;
+  const st = getStrikeState(frameIdx);
+
+  gl.viewport(0, 0, RW, RH);
+  gl.uniform2f(uRes, RW, RH);
+  gl.uniform1f(uTime, t);
+  gl.uniform1f(uDur, (window.CUES.duration_s || (window.CUES.num_frames / window.CUES.fps) || 9.0));
+  gl.uniform1f(uFlash, st.flash);
+  gl.uniform1f(uBoltVis, st.boltVis);
+  gl.uniform2f(uBoltOrigin, st.boltOrigin[0], st.boltOrigin[1]);
+
+  if (st.activeBolt && st.boltVis > 0.001) {
+    gl.uniform1i(uSegCount, st.activeBolt.count);
+    const paddedSegs = new Float32Array(MAX_SEGS * 4);
+    paddedSegs.set(st.activeBolt.segs);
+    const paddedW = new Float32Array(MAX_SEGS);
+    paddedW.set(st.activeBolt.widths);
+    gl.uniform4fv(uSegs, paddedSegs);
+    gl.uniform1fv(uSegWidth, paddedW);
+  } else {
+    gl.uniform1i(uSegCount, 0);
+  }
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.finish();
+  return { frame: frameIdx, t, flash: st.flash, boltVis: st.boltVis };
+};
+</script>
+</body>
+</html>

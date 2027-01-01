@@ -80,3 +80,4 @@ After setup, run these from `$ANIME_STUDIO` (shared helpers such as `mvlib.py` a
 - `$ANIME_STUDIO/tools/track_wobble.py` (handheld camera wobble from distant landmarks via LK flow + RANSAC affine; `--verify-lockstep` checks a composited element follows it)
 - `$ANIME_STUDIO/tools/qa_autofix.py` (mechanical fixes from a gate report, one re-assembly)
 - `$ANIME_STUDIO/tools/delivery_note.py` (delivery note from the gate report, scene and cost logs)
+- `$ANIME_STUDIO/tools/check_code_render.py` (code-rendered shots: flash timing vs `cues.json` to the exact frame, character relight, exposure, calm-window flicker, frame count and duration; lists failing frames)
